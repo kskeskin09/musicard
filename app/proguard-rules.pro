@@ -13,6 +13,15 @@
 # Since Metrolist is fully open-source, obfuscation provides no meaningful security benefit.
 -dontobfuscate
 
+# ExoDownloadService marks the download notification as shown through reflection when Android
+# does not allow a foreground service (see ExoDownloadService.markNotificationShown).
+-keepclassmembers class androidx.media3.exoplayer.offline.DownloadService {
+    *** foregroundNotificationUpdater;
+}
+-keep class androidx.media3.exoplayer.offline.DownloadService$ForegroundNotificationUpdater {
+    boolean notificationDisplayed;
+}
+
 # WebView JavaScript interfaces
 -keepclassmembers class com.metrolist.music.utils.potoken.PoTokenWebView {
     @android.webkit.JavascriptInterface public *;
