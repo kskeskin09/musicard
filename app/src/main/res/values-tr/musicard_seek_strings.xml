@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="seek_forward_short">+%1$d sn</string>
+    <string name="seek_backward_short">-%1$d sn</string>
+</resources>

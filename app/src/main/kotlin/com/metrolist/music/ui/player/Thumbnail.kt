@@ -258,6 +258,9 @@ fun Thumbnail(
     onLongPress: (() -> Unit)? = null,
     // Color of the header texts; by default white / the theme's text color.
     textColor: Color? = null,
+    // Where the "+5 sec" / "-5 sec" label goes. Given: the caller draws it (the big player draws
+    // it outside, so it also shows over edge-to-edge art). Not given: drawn here over the art.
+    seekLabel: SeekLabelState? = null,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     val context = LocalContext.current
@@ -415,9 +418,9 @@ fun Thumbnail(
         }
     }
 
-    // Seek effect state
-    var showSeekEffect by remember { mutableStateOf(false) }
-    var seekDirection by remember { mutableStateOf("") }
+    // Seek label ("+5 sec" / "-5 sec") shown after a double-tap seek
+    val ownSeekLabel = remember { SeekLabelState() }
+    val seekLabelState = seekLabel ?: ownSeekLabel
 
     Box(
         modifier = modifier
@@ -487,10 +490,9 @@ fun Thumbnail(
                     }
 
                     // Remember the onSeek callback to prevent recomposition
-                    val onSeekCallback = remember {
+                    val onSeekCallback = remember(seekLabelState) {
                         { direction: String, showEffect: Boolean ->
-                            seekDirection = direction
-                            showSeekEffect = showEffect
+                            if (showEffect) seekLabelState.show(direction)
                         }
                     }
                     
@@ -564,7 +566,15 @@ fun Thumbnail(
             }
         }
 
-        // Double-tap seeking shows no "+5 seconds" text; the progress bar shows the jump.
+        // Double-tap seek label near the top of the art (the caller draws it when it passed one).
+        if (seekLabel == null) {
+            SeekLabel(
+                state = ownSeekLabel,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = SeekLabelTopPadding),
+            )
+        }
     }
 }
 
@@ -706,10 +716,10 @@ private fun ThumbnailItem(
 
                         if (isLeftSide) {
                             playerConnection.player.seekTo((currentPosition - skipAmount).coerceAtLeast(0))
-                            onSeek(context.getString(R.string.seek_backward_dynamic, skipAmount / 1000), true)
+                            onSeek(context.getString(R.string.seek_backward_short, skipAmount / 1000), true)
                         } else {
                             playerConnection.player.seekTo((currentPosition + skipAmount).coerceAtMost(duration))
-                            onSeek(context.getString(R.string.seek_forward_dynamic, skipAmount / 1000), true)
+                            onSeek(context.getString(R.string.seek_forward_short, skipAmount / 1000), true)
                         }
                     }
                 )
@@ -821,24 +831,56 @@ private fun ThumbnailImage(
     }
 }
 
+/** The "+5 sec" / "-5 sec" label of a double-tap seek; each seek shows it again. */
+class SeekLabelState {
+    var text by mutableStateOf("")
+        private set
+    var visible by mutableStateOf(false)
+    var shownAt by mutableLongStateOf(0L)
+        private set
+
+    fun show(label: String) {
+        text = label
+        visible = true
+        shownAt = System.nanoTime()
+    }
+}
+
+/** Space between the top of the art and the seek label. */
+val SeekLabelTopPadding = 20.dp
+
 /**
- * Seek effect overlay showing seek direction.
+ * Soft label after a double-tap seek: fades in quickly, stays a moment, fades out. A new seek
+ * (also a faster "+10 sec" one) keeps it up and starts the moment again.
  */
 @Composable
-private fun SeekEffectOverlay(
-    seekDirection: String,
-    modifier: Modifier = Modifier
+fun SeekLabel(
+    state: SeekLabelState,
+    modifier: Modifier = Modifier,
 ) {
-    Text(
-        text = seekDirection,
-        color = Color.White,
-        fontSize = 16.sp,
-        fontWeight = FontWeight.Bold,
-        textAlign = TextAlign.Center,
-        modifier = modifier
-            .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
-            .padding(8.dp)
-    )
+    LaunchedEffect(state.shownAt) {
+        if (state.visible) {
+            delay(900)
+            state.visible = false
+        }
+    }
+    AnimatedVisibility(
+        visible = state.visible,
+        enter = fadeIn(androidx.compose.animation.core.tween(120)),
+        exit = fadeOut(androidx.compose.animation.core.tween(350)),
+        modifier = modifier,
+    ) {
+        Text(
+            text = state.text,
+            color = Color.White.copy(alpha = 0.85f),
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .background(Color.Black.copy(alpha = 0.32f), RoundedCornerShape(50))
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+        )
+    }
 }
 
 /**

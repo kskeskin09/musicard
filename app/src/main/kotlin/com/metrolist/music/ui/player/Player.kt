@@ -2522,54 +2522,68 @@ fun BottomSheetPlayer(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier.zIndex(2f),
                             ) {
-                                Thumbnail(
-                                    sliderPositionProvider = sliderPositionProvider,
-                                    onLongPress = openNowPlayingMenu,
-                                    modifier =
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .height(artSize)
-                                            .graphicsLayer {
-                                                // With edge-to-edge art the big art itself moves
-                                                // into the lyrics / up next header instead.
-                                                if (edgeToEdgeArt) alpha = 0f
-                                            }
-                                            .onGloballyPositioned {
-                                                if (cardExpand == 0f) {
-                                                    artBoxPos = it.positionInRoot()
-                                                    artBoxSize = it.size
+                                // The double-tap "+5 sec" label is drawn here, outside the art, so it
+                                // also shows when edge-to-edge art hides this art.
+                                val seekLabel = remember { SeekLabelState() }
+                                // Hidden while the card opens (the art moves into its header).
+                                val cardClosed by remember { derivedStateOf { cardExpand == 0f } }
+                                Box(contentAlignment = Alignment.TopCenter) {
+                                    Thumbnail(
+                                        sliderPositionProvider = sliderPositionProvider,
+                                        onLongPress = openNowPlayingMenu,
+                                        modifier =
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .height(artSize)
+                                                .graphicsLayer {
+                                                    // With edge-to-edge art the big art itself moves
+                                                    // into the lyrics / up next header instead.
+                                                    if (edgeToEdgeArt) alpha = 0f
                                                 }
-                                            }.graphicsLayer {
-                                                val p = cardExpand
-                                                if (p == 0f || artBoxSize.height == 0) return@graphicsLayer
-                                                val art = artBoxSize.height.toFloat()
-                                                val artLocalLeft = (artBoxSize.width - art) / 2f
+                                                .onGloballyPositioned {
+                                                    if (cardExpand == 0f) {
+                                                        artBoxPos = it.positionInRoot()
+                                                        artBoxSize = it.size
+                                                    }
+                                                }.graphicsLayer {
+                                                    val p = cardExpand
+                                                    if (p == 0f || artBoxSize.height == 0) return@graphicsLayer
+                                                    val art = artBoxSize.height.toFloat()
+                                                    val artLocalLeft = (artBoxSize.width - art) / 2f
+                                                    val scale = 1f + (headerArtPx / art - 1f) * p
+                                                    transformOrigin = TransformOrigin(0f, 0f)
+                                                    scaleX = scale
+                                                    scaleY = scale
+                                                    val left = lerp(artBoxPos.x + artLocalLeft, marginPx, p)
+                                                    translationX = left - artBoxPos.x - artLocalLeft * scale
+                                                    translationY = lerp(artBoxPos.y, headerTopPx, p) - artBoxPos.y
+                                                }.nestedScroll(state.preUpPostDownNestedScrollConnection),
+                                        isPlayerExpanded = isExpandedProvider,
+                                        isListenTogetherGuest = isListenTogetherGuest,
+                                        carousel = thumbnailCarousel,
+                                        seekLabel = seekLabel,
+                                        compact = true,
+                                        isPlaying = effectiveIsPlaying,
+                                        // The art is scaled down into the lyrics / up next header, so its
+                                        // corners are widened to end up as round as the mini player's.
+                                        cornerRadiusProvider = {
+                                            val p = cardExpand
+                                            val art = artBoxSize.height.toFloat()
+                                            if (p == 0f || art == 0f) {
+                                                20.dp
+                                            } else {
                                                 val scale = 1f + (headerArtPx / art - 1f) * p
-                                                transformOrigin = TransformOrigin(0f, 0f)
-                                                scaleX = scale
-                                                scaleY = scale
-                                                val left = lerp(artBoxPos.x + artLocalLeft, marginPx, p)
-                                                translationX = left - artBoxPos.x - artLocalLeft * scale
-                                                translationY = lerp(artBoxPos.y, headerTopPx, p) - artBoxPos.y
-                                            }.nestedScroll(state.preUpPostDownNestedScrollConnection),
-                                    isPlayerExpanded = isExpandedProvider,
-                                    isListenTogetherGuest = isListenTogetherGuest,
-                                    carousel = thumbnailCarousel,
-                                    compact = true,
-                                    isPlaying = effectiveIsPlaying,
-                                    // The art is scaled down into the lyrics / up next header, so its
-                                    // corners are widened to end up as round as the mini player's.
-                                    cornerRadiusProvider = {
-                                        val p = cardExpand
-                                        val art = artBoxSize.height.toFloat()
-                                        if (p == 0f || art == 0f) {
-                                            20.dp
-                                        } else {
-                                            val scale = 1f + (headerArtPx / art - 1f) * p
-                                            (20f + (10f / scale - 20f) * p).dp
-                                        }
-                                    },
-                                )
+                                                (20f + (10f / scale - 20f) * p).dp
+                                            }
+                                        },
+                                    )
+                                    if (cardClosed) {
+                                        SeekLabel(
+                                            state = seekLabel,
+                                            modifier = Modifier.padding(top = SeekLabelTopPadding),
+                                        )
+                                    }
+                                }
                                 // Same gap as between the title row and the progress bar.
                                 Spacer(Modifier.height(24.dp))
                                 Column(
