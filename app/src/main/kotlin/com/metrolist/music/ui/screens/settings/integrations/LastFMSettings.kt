@@ -48,6 +48,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.navigation.NavController
@@ -80,6 +81,7 @@ fun LastFMSettings(
     navController: NavController
 ) {
     val coroutineScope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     var lastfmUsername by rememberPreference(LastFMUsernameKey, "")
     var lastfmSession by rememberPreference(LastFMSessionKey, "")
@@ -198,7 +200,7 @@ fun LastFMSettings(
                 TextButton(
                     onClick = {
                         if (tempUsername.isBlank() || tempPassword.isBlank()) {
-                            loginError = "Please enter both username and password"
+                            loginError = context.getString(R.string.lastfm_error_fields_empty)
                             return@TextButton
                         }
 
@@ -226,17 +228,17 @@ fun LastFMSettings(
                                             loginError = when (exception) {
                                                 is LastFM.LastFmException -> {
                                                     when (exception.code) {
-                                                        4 -> "Invalid username or password"
+                                                        4 -> context.getString(R.string.lastfm_error_invalid_credentials)
                                                         6 -> "Invalid parameters"
                                                         9 -> "Invalid session key"
                                                         10 -> "Invalid API key"
                                                         13 -> "Invalid method signature"
                                                         14 -> "Unauthorized token"
-                                                        15 -> "Service temporarily unavailable"
-                                                        else -> "Login failed: ${exception.message}"
+                                                        15 -> context.getString(R.string.lastfm_error_unavailable)
+                                                        else -> context.getString(R.string.lastfm_error_login_failed, exception.message.orEmpty())
                                                     }
                                                 }
-                                                else -> "Network error. Please check your connection."
+                                                else -> context.getString(R.string.lastfm_error_network)
                                             }
                                         }
                                         reportException(exception)
@@ -244,7 +246,7 @@ fun LastFMSettings(
                             } catch (e: Exception) {
                                 coroutineScope.launch(Dispatchers.Main) {
                                     isLoggingIn = false
-                                    loginError = "Unexpected error occurred"
+                                    loginError = context.getString(R.string.lastfm_error_unexpected)
                                 }
                                 reportException(e)
                             }

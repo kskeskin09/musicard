@@ -1327,7 +1327,7 @@ fun ListenTogetherDialog(
                                 onClick = { listenTogetherManager.forceReconnect() },
                                 modifier = Modifier.weight(1f),
                             ) {
-                                Text("Reconnect", fontWeight = FontWeight.SemiBold)
+                                Text(stringResource(R.string.listen_together_reconnect), fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
