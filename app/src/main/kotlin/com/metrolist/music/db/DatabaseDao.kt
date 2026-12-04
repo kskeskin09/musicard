@@ -35,6 +35,8 @@ import com.metrolist.music.db.entities.ArtistEntity
 import com.metrolist.music.db.entities.Event
 import com.metrolist.music.db.entities.EventTime
 import com.metrolist.music.db.entities.EventWithSong
+import com.metrolist.music.db.entities.WrapEventRow
+import com.metrolist.music.db.entities.WrapFirstPlayRow
 import com.metrolist.music.db.entities.FormatEntity
 import com.metrolist.music.db.entities.LyricsEntity
 import com.metrolist.music.db.entities.PlayCountEntity
@@ -1538,6 +1540,17 @@ interface DatabaseDao {
     /** The days (local date as days since 1970) with at least one play, newest first. */
     @Query("SELECT DISTINCT timestamp / 86400000 FROM event ORDER BY 1 DESC")
     fun listeningDays(): Flow<List<Long>>
+
+    /** Every play between [fromMillis] (inclusive) and [toMillis] (exclusive), oldest first. Used by Wrap. */
+    @Query("SELECT songId, timestamp, playTime FROM event WHERE timestamp >= :fromMillis AND timestamp < :toMillis ORDER BY timestamp")
+    suspend fun wrapEvents(fromMillis: Long, toMillis: Long): List<WrapEventRow>
+
+    /** The first play of every song ever played. Used by Wrap to tell new discoveries apart. */
+    @Query("SELECT songId, MIN(timestamp) AS firstPlayed FROM event GROUP BY songId")
+    suspend fun wrapFirstPlays(): List<WrapFirstPlayRow>
+
+    @Query("SELECT COUNT(*) FROM song WHERE likedDate >= :fromMillis AND likedDate < :toMillis")
+    suspend fun wrapLikedCount(fromMillis: Long, toMillis: Long): Int
 
     /** When the first play was recorded (epoch millis of the local time), or null. */
     @Query("SELECT MIN(timestamp) FROM event")

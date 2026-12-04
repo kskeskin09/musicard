@@ -1257,6 +1257,12 @@ fun HomeScreen(
                     }
                 }
 
+                if (selectedChip == null && com.metrolist.music.ui.screens.wrapped.WrapAvailability.isAvailable()) {
+                    item(key = "wrap_card") {
+                        com.metrolist.music.ui.screens.wrapped.WrapHomeCard(onClick = { navController.navigate("wrapped") })
+                    }
+                }
+
                 if (chipsVisible && isLoading && homePage?.chips.isNullOrEmpty()) {
                     item(key = "chips_shimmer") {
                         ShimmerHost(showGradient = false) {

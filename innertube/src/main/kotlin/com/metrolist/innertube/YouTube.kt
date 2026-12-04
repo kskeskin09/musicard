@@ -2935,6 +2935,16 @@ object YouTube {
     }
 
     /**
+     * Where the most replayed part of [videoId] starts, in milliseconds, read from the "Most
+     * replayed" graph that the regular YouTube watch page shows. Null when the video has none.
+     */
+    suspend fun mostReplayedStartMs(videoId: String): Result<Long?> =
+        runCatching {
+            val text = innerTube.next(WEB, videoId, null, null, null, null).bodyAsText()
+            com.metrolist.innertube.pages.MostReplayed.peakStartMs(Json.parseToJsonElement(text))
+        }
+
+    /**
      * The official song that YouTube Music pairs with the music video [videoId] (its Song / Video
      * switch), or null when there is none.
      */
