@@ -18,4 +18,6 @@
     <string name="prefetch_next_lyrics_desc">Sıradaki şarkıların sözlerini daha başlamadan çeker, böylece şarkı başlayınca sözler hemen görünür. Ekstra internet kullanır. Pil optimizasyonu devredeyken durur</string>
     <string name="prefetch_next_lyrics_count">Önceden çekilecek şarkı: %1$d</string>
     <string name="prefetch_next_lyrics_count_desc">Sıradaki kaç şarkının sözleri önceden çekilsin</string>
+    <string name="mini_lyrics_enlarge_current">Mini sözlerde çalan satırı büyüt</string>
+    <string name="mini_lyrics_enlarge_current_desc">Oynatıcının altındaki küçük söz kutusunda çalan satır daha büyük görünür. Kapalıyken tüm satırlar aynı boyda kalır; çalan satır yine vurgulanır</string>
 </resources>
