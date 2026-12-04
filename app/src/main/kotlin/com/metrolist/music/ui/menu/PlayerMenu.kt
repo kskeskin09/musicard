@@ -461,7 +461,7 @@ fun PlayerMenu(
         item {
             Material3MenuGroup(
                 items =
-                    listOf(
+                    listOfNotNull(
                         when (download?.state) {
                             Download.STATE_COMPLETED -> {
                                 Material3MenuItemData(
@@ -524,6 +524,7 @@ fun PlayerMenu(
                                 )
                             }
                         },
+                        removeFromLibraryMenuItem(mediaMetadata.id, onDismiss),
                     ),
             )
         }

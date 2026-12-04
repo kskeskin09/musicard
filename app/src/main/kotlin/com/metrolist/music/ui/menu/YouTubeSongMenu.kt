@@ -506,7 +506,7 @@ fun YouTubeSongMenu(
 
         item {
             Material3MenuGroup(
-                items = listOf(
+                items = listOfNotNull(
                     when (download?.state) {
                         Download.STATE_COMPLETED -> {
                             Material3MenuItemData(
@@ -565,7 +565,8 @@ fun YouTubeSongMenu(
                                 }
                             )
                         }
-                    }
+                    },
+                    removeFromLibraryMenuItem(song.id, onDismiss),
                 )
             )
         }

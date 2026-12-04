@@ -2031,6 +2031,16 @@ interface DatabaseDao {
     @Query("SELECT * FROM playlist_song_map WHERE songId = :songId")
     fun playlistSongMaps(songId: String): List<PlaylistSongMap>
 
+    /** Entries of [songId] in playlists the user owns (made in Musicard or editable on YouTube Music). */
+    @Query(
+        "SELECT psm.* FROM playlist_song_map psm JOIN playlist p ON p.id = psm.playlistId " +
+            "WHERE psm.songId = :songId AND (p.isLocal = 1 OR p.isEditable = 1) ORDER BY psm.position DESC",
+    )
+    fun ownPlaylistSongMaps(songId: String): List<PlaylistSongMap>
+
+    @Query("SELECT browseId FROM playlist WHERE id = :playlistId")
+    fun playlistBrowseId(playlistId: String): String?
+
     @Transaction
     @Query("SELECT * FROM playlist_song_map WHERE playlistId = :playlistId AND position >= :from ORDER BY position")
     fun playlistSongMaps(

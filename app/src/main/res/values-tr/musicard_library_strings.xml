@@ -7,4 +7,7 @@
     <string name="auto_download_library_desc">Beğendiğin şarkıları ve çalma listelerindeki şarkıları indirir. Pil optimizasyonu açıkken bekler.</string>
     <string name="auto_download_wifi_only">Sadece Wi-Fi ile indir</string>
     <string name="auto_download_wifi_only_desc">Kapalıyken mobil veride de indirir</string>
+    <string name="remove_from_library_confirm_title">Kütüphaneden kaldırılsın mı?</string>
+    <string name="remove_from_library_confirm">\"%s\" tüm çalma listelerinden, Beğenilenlerden, İndirilenlerden (dosya silinir) ve Wrap listelerinden kaldırılacak. Yerine yeni şarkı gelmez, yani liste bir şarkı kısalabilir. Dinleme geçmişin ve istatistiklerin olduğu gibi kalır.</string>
+    <string name="removed_from_library">Kütüphaneden kaldırıldı</string>
 </resources>
