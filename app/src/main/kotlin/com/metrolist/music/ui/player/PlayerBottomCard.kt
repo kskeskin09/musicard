@@ -1687,7 +1687,7 @@ private fun rememberPullDownToClose(
  * playback progress redraws the line without recomposing it.
  */
 @Composable
-private fun SweepingWordsLine(
+internal fun SweepingWordsLine(
     words: List<WordTimestamp>,
     positionMsProvider: () -> Long,
     color: Color,

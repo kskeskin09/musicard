@@ -3114,7 +3114,7 @@ private fun PlayerMoreMenuButton(
  * the heart grow a little (it stays inside the circle), wobble left and right once and settle.
  */
 @Composable
-private fun PlayerLikeButton(
+internal fun PlayerLikeButton(
     liked: Boolean,
     contentColor: Color,
     onClick: () -> Unit,

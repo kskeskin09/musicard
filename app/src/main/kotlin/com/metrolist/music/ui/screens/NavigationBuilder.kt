@@ -469,6 +469,10 @@ fun NavGraphBuilder.navigationBuilder(
         WrappedScreen()
     }
 
+    composable("find_new_music") {
+        com.metrolist.music.ui.screens.shorts.FindNewMusicScreen()
+    }
+
     composable("equalizer") {
         EqScreen()
     }
