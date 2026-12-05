@@ -6,54 +6,137 @@
 package com.metrolist.music.ui.screens.wrapped
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import coil3.compose.AsyncImage
 import com.metrolist.music.R
+import com.metrolist.music.ui.utils.resize
 
-/** The Home card that opens Wrap. Shown from December 15 to January 1 (always in test builds). */
+private val HomeCardColors = listOf(Color(0xFFFF5F6D), Color(0xFF7B2FF7), Color(0xFF11998E))
+
+/**
+ * The Home card that opens Wrap, about as tall as three Quick picks rows. Shown from December 15
+ * to January 1 (always in test builds). Once Wrap is ready it shows the year's top covers.
+ */
 @Composable
-fun WrapHomeCard(onClick: () -> Unit) {
+fun WrapHomeCard(
+    onClick: () -> Unit,
+    viewModel: WrapViewModel = hiltViewModel(),
+) {
     val year = WrapAvailability.year()
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
+    val state by viewModel.state.collectAsState()
+    val covers =
+        (state as? WrapUiState.Ready)
+            ?.stats
+            ?.topSongs
+            ?.take(3)
+            ?.map { it.song.thumbnailUrl }
+            .orEmpty()
+
+    Box(
         modifier =
             Modifier
                 .padding(horizontal = 16.dp, vertical = 8.dp)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(Brush.linearGradient(listOf(Color(0xFFFF5F6D), Color(0xFF7B2FF7), Color(0xFF11998E))))
-                .clickable(onClick = onClick)
-                .padding(16.dp),
+                .height(196.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .clickable(onClick = onClick),
     ) {
-        Box(
-            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.2f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(painterResource(R.drawable.music_note), contentDescription = null, tint = Color.White)
+        WrapBubbles(colors = HomeCardColors, seed = 3, blobScale = 0.6f)
+        Row(modifier = Modifier.fillMaxWidth().fillMaxHeight().padding(20.dp)) {
+            Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                Text(
+                    text = year.toString(),
+                    color = Color.White,
+                    fontFamily = WrapDisplayFont,
+                    fontSize = 50.sp,
+                    lineHeight = 56.sp,
+                )
+                Text(
+                    text = stringResource(R.string.wrap_home_title, year),
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 19.sp,
+                )
+                Text(
+                    text = stringResource(R.string.wrap_home_subtitle),
+                    color = Color.White.copy(alpha = 0.85f),
+                    fontSize = 13.sp,
+                )
+                Spacer(Modifier.weight(1f))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier =
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.White)
+                            .padding(start = 16.dp, end = 10.dp, top = 7.dp, bottom = 7.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.wrap_start),
+                        color = Color(0xFF3A1C71),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                    )
+                    Icon(
+                        painterResource(R.drawable.navigate_next),
+                        contentDescription = null,
+                        tint = Color(0xFF3A1C71),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            if (covers.isNotEmpty()) {
+                Box(modifier = Modifier.width(118.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    covers.reversed().forEachIndexed { reverseIndex, url ->
+                        val index = covers.lastIndex - reverseIndex
+                        AsyncImage(
+                            model = url?.resize(300, 300),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier =
+                                Modifier
+                                    .offset(x = (index * 14 - 14).dp, y = (index * 16 - 16).dp)
+                                    .rotate(listOf(-8f, 4f, 12f)[index])
+                                    .size(92.dp - (index * 8).dp)
+                                    .shadow(10.dp, RoundedCornerShape(14.dp))
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                                    .background(Color.White.copy(alpha = 0.2f)),
+                        )
+                    }
+                }
+            }
         }
-        Column(modifier = Modifier.weight(1f).padding(start = 14.dp)) {
-            Text(stringResource(R.string.wrap_home_title, year), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            Text(stringResource(R.string.wrap_home_subtitle), color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
-        }
-        Icon(painterResource(R.drawable.navigate_next), contentDescription = null, tint = Color.White)
     }
 }

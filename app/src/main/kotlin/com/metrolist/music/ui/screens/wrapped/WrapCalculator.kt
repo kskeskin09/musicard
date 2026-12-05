@@ -78,17 +78,17 @@ enum class WrapSeason(val months: Set<Int>) {
     AUTUMN(setOf(9, 10, 11)),
 }
 
-enum class ListenerTrait(val emoji: String, val isTime: Boolean) {
-    NIGHT_OWL("🦉", true),
-    EARLY_BIRD("🌅", true),
-    WEEKENDER("🎉", true),
-    EXPLORER("🧭", false),
-    LOYAL_FAN("💜", false),
-    REPEATER("🔁", false),
-    MARATHONER("🏃", false),
-    STEADY("📅", false),
-    GENRE_TRAVELER("🌍", false),
-    MUSIC_LOVER("🎧", false),
+enum class ListenerTrait(val isTime: Boolean) {
+    NIGHT_OWL(true),
+    EARLY_BIRD(true),
+    WEEKENDER(true),
+    EXPLORER(false),
+    LOYAL_FAN(false),
+    REPEATER(false),
+    MARATHONER(false),
+    STEADY(false),
+    GENRE_TRAVELER(false),
+    MUSIC_LOVER(false),
 }
 
 /**
