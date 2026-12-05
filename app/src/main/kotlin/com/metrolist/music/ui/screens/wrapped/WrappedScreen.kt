@@ -7,12 +7,6 @@ package com.metrolist.music.ui.screens.wrapped
 
 import android.content.Intent
 import android.graphics.Bitmap
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -36,7 +30,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -61,7 +55,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -101,8 +94,6 @@ import java.time.Month
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
-import kotlin.math.PI
-import kotlin.math.sin
 
 private val PageColors =
     mapOf(
@@ -219,7 +210,7 @@ private fun WrapStory(
         }
     }
 
-    HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { index ->
+    VerticalPager(state = pagerState, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { index ->
         val page = pages[index]
         Box(
             modifier =
@@ -302,53 +293,9 @@ private fun WrapStory(
     }
 }
 
-/** A drifting field of soft bubbles. Each card gets its own count, size, speed and style. */
 @Composable
 private fun WrapBackground(page: WrapPage) {
-    val colors = PageColors.getValue(page)
-    val seed = page.ordinal
-    val bubbles =
-        remember(page) {
-            val random = kotlin.random.Random(seed * 7919 + 13)
-            val count = 9 + (seed * 3) % 9
-            List(count) {
-                floatArrayOf(
-                    random.nextFloat(), // x
-                    random.nextFloat(), // y
-                    8f + random.nextFloat() * (18f + (seed % 4) * 10f), // radius dp
-                    0.06f + random.nextFloat() * 0.14f, // alpha
-                    0.3f + random.nextFloat() * 0.9f, // speed
-                    random.nextFloat(), // sway phase
-                )
-            }
-        }
-    val ringStyle = seed % 3 == 1
-    val transition = rememberInfiniteTransition(label = "wrap_bubbles")
-    val time by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(26_000 + seed * 1_500, easing = LinearEasing), RepeatMode.Restart),
-        label = "wrap_bubbles_time",
-    )
-    Canvas(
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .background(Brush.linearGradient(colors, start = Offset.Zero, end = Offset(600f, 2400f))),
-    ) {
-        bubbles.forEach { b ->
-            val radius = b[2] * density
-            val y = ((b[1] - time * b[4] + 2f) % 1.2f - 0.1f) * size.height
-            val x = (b[0] + 0.04f * sin((time * 4f + b[5]) * 2f * PI.toFloat())) * size.width
-            val color = Color.White.copy(alpha = b[3])
-            if (ringStyle && b[2] > 20f) {
-                drawCircle(color, radius, Offset(x, y), style = Stroke(width = 2f * density))
-            } else {
-                drawCircle(color, radius, Offset(x, y))
-                drawCircle(Color.White.copy(alpha = b[3] * 0.5f), radius * 1.6f, Offset(x, y), style = Stroke(1f * density))
-            }
-        }
-    }
+    WrapBubbles(colors = PageColors.getValue(page), seed = page.ordinal)
 }
 
 @Composable
