@@ -94,6 +94,10 @@ import com.metrolist.music.constants.MiniPlayerBlackoutKey
 import com.metrolist.music.constants.MiniPlayerBlurKey
 import com.metrolist.music.constants.MiniPlayerEdgeEffect
 import com.metrolist.music.constants.MiniPlayerEdgeEffectKey
+import com.metrolist.music.constants.MiniPlayerCoverShape
+import com.metrolist.music.constants.MiniPlayerCoverShapeKey
+import com.metrolist.music.constants.MiniPlayerProgressLocation
+import com.metrolist.music.constants.MiniPlayerProgressLocationKey
 import com.metrolist.music.constants.PlayerBackgroundStyle
 import com.metrolist.music.constants.PlayerBackgroundStyleKey
 import com.metrolist.music.constants.PlayerButtonsStyle
@@ -694,6 +698,41 @@ fun AppearanceSettings(
             defaultValue = MiniPlayerEdgeEffect.fromOld(oldMiniPlayerBlackout, oldMiniPlayerBlur),
         )
     var showMiniPlayerEdgeEffectDialog by rememberSaveable { mutableStateOf(false) }
+
+    val (miniPlayerProgressLocation, onMiniPlayerProgressLocationChange) =
+        rememberEnumPreference(MiniPlayerProgressLocationKey, defaultValue = MiniPlayerProgressLocation.BOTTOM)
+    var showMiniPlayerProgressLocationDialog by rememberSaveable { mutableStateOf(false) }
+    val (miniPlayerCoverShape, onMiniPlayerCoverShapeChange) =
+        rememberEnumPreference(MiniPlayerCoverShapeKey, defaultValue = MiniPlayerCoverShape.SQUARE)
+    var showMiniPlayerCoverShapeDialog by rememberSaveable { mutableStateOf(false) }
+
+    if (showMiniPlayerProgressLocationDialog) {
+        EnumDialog(
+            onDismiss = { showMiniPlayerProgressLocationDialog = false },
+            onSelect = {
+                onMiniPlayerProgressLocationChange(it)
+                showMiniPlayerProgressLocationDialog = false
+            },
+            title = stringResource(R.string.mini_player_progress_location),
+            current = miniPlayerProgressLocation,
+            values = MiniPlayerProgressLocation.values().toList(),
+            valueText = { miniPlayerProgressLocationText(it) },
+        )
+    }
+
+    if (showMiniPlayerCoverShapeDialog) {
+        EnumDialog(
+            onDismiss = { showMiniPlayerCoverShapeDialog = false },
+            onSelect = {
+                onMiniPlayerCoverShapeChange(it)
+                showMiniPlayerCoverShapeDialog = false
+            },
+            title = stringResource(R.string.mini_player_cover_shape),
+            current = miniPlayerCoverShape,
+            values = MiniPlayerCoverShape.values().toList(),
+            valueText = { miniPlayerCoverShapeText(it) },
+        )
+    }
 
     if (showMiniPlayerEdgeEffectDialog) {
         EnumDialog(
@@ -1693,6 +1732,18 @@ fun AppearanceSettings(
                         description = { Text(miniPlayerEdgeEffectText(miniPlayerEdgeEffect)) },
                         onClick = { showMiniPlayerEdgeEffectDialog = true },
                     ),
+                    Material3SettingsItem(
+                        icon = painterResource(R.drawable.linear_scale),
+                        title = { Text(stringResource(R.string.mini_player_progress_location)) },
+                        description = { Text(miniPlayerProgressLocationText(miniPlayerProgressLocation)) },
+                        onClick = { showMiniPlayerProgressLocationDialog = true },
+                    ),
+                    Material3SettingsItem(
+                        icon = painterResource(R.drawable.album),
+                        title = { Text(stringResource(R.string.mini_player_cover_shape)) },
+                        description = { Text(miniPlayerCoverShapeText(miniPlayerCoverShape)) },
+                        onClick = { showMiniPlayerCoverShapeDialog = true },
+                    ),
                 ),
         )
 
@@ -2057,6 +2108,21 @@ private fun miniPlayerEdgeEffectText(effect: MiniPlayerEdgeEffect): String =
         MiniPlayerEdgeEffect.BLACKOUT -> stringResource(R.string.mini_player_blackout)
         MiniPlayerEdgeEffect.BLUR -> stringResource(R.string.mini_player_blur)
         MiniPlayerEdgeEffect.NONE -> stringResource(R.string.mini_player_edge_none)
+    }
+
+@Composable
+private fun miniPlayerProgressLocationText(location: MiniPlayerProgressLocation): String =
+    when (location) {
+        MiniPlayerProgressLocation.BOTTOM -> stringResource(R.string.mini_player_progress_bottom)
+        MiniPlayerProgressLocation.COVER_SURROUND -> stringResource(R.string.mini_player_progress_cover_surround)
+    }
+
+@Composable
+private fun miniPlayerCoverShapeText(shape: MiniPlayerCoverShape): String =
+    when (shape) {
+        MiniPlayerCoverShape.SQUARE -> stringResource(R.string.mini_player_cover_square)
+        MiniPlayerCoverShape.ROUND -> stringResource(R.string.mini_player_cover_round)
+        MiniPlayerCoverShape.DISC -> stringResource(R.string.mini_player_cover_disc)
     }
 
 /** The name of a mini player background choice; older stored choices count as Follow theme. */

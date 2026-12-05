@@ -27,6 +27,23 @@ val MiniPlayerBlurKey = booleanPreferencesKey("miniPlayerBlur")
 val MiniPlayerEdgeEffectKey = stringPreferencesKey("miniPlayerEdgeEffect")
 val NotificationButtonsKey = stringPreferencesKey("notificationButtons")
 
+// Where the mini player shows song progress: a line along its bottom edge, or a ring around the cover.
+val MiniPlayerProgressLocationKey = stringPreferencesKey("miniPlayerProgressLocation")
+
+enum class MiniPlayerProgressLocation {
+    BOTTOM,
+    COVER_SURROUND,
+}
+
+// The mini player cover's shape. Disc is round and slowly turns while the song plays.
+val MiniPlayerCoverShapeKey = stringPreferencesKey("miniPlayerCoverShape")
+
+enum class MiniPlayerCoverShape {
+    SQUARE,
+    ROUND,
+    DISC,
+}
+
 // What the page does where it meets the mini player and the tab bar. Only one can be on at a time.
 // Before this setting there were two switches, so the old Blackout / Blur values give the default.
 enum class MiniPlayerEdgeEffect {

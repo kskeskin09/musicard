@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mini_player_progress_location">Progress bar location</string>
+    <string name="mini_player_progress_bottom">Bottom</string>
+    <string name="mini_player_progress_cover_surround">Album cover surround</string>
+    <string name="mini_player_cover_shape">Album cover shape</string>
+    <string name="mini_player_cover_square">Square</string>
+    <string name="mini_player_cover_round">Round</string>
+    <string name="mini_player_cover_disc">Disc</string>
+</resources>

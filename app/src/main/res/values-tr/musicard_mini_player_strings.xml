@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mini_player_progress_location">İlerleme çubuğu konumu</string>
+    <string name="mini_player_progress_bottom">Altta</string>
+    <string name="mini_player_progress_cover_surround">Albüm kapağının etrafında</string>
+    <string name="mini_player_cover_shape">Albüm kapağı şekli</string>
+    <string name="mini_player_cover_square">Kare</string>
+    <string name="mini_player_cover_round">Yuvarlak</string>
+    <string name="mini_player_cover_disc">Plak</string>
+</resources>
