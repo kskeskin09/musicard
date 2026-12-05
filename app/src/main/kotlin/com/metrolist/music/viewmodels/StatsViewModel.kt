@@ -58,7 +58,13 @@ class StatsViewModel
 constructor(
     @ApplicationContext private val context: Context,
     val database: MusicDatabase,
+    songGenreTagger: com.metrolist.music.genre.SongGenreTagger,
 ) : ViewModel() {
+    init {
+        // Fill in genres for songs played before genres were saved.
+        songGenreTagger.start()
+    }
+
     private val periodicMostPlaylistSyncMutex = Mutex()
     val selectedOption = MutableStateFlow(OptionStats.CONTINUOUS)
     val indexChips = MutableStateFlow(0)
@@ -147,6 +153,21 @@ constructor(
                     } else {
                         statToPeriod(selection, t - 1)
                     },
+                )
+            }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    /** Genres by listening time in the chosen period (songs get their genre in the background). */
+    val mostPlayedGenres =
+        combine(selectedOption, indexChips) { first, second -> Pair(first, second) }
+            .flatMapLatest { (selection, t) ->
+                database.mostPlayedGenres(
+                    fromTimeStamp = statToPeriod(selection, t),
+                    toTimeStamp =
+                        if (selection == OptionStats.CONTINUOUS || t == 0) {
+                            LocalDateTime.now()
+                        } else {
+                            statToPeriod(selection, t - 1)
+                        },
                 )
             }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 

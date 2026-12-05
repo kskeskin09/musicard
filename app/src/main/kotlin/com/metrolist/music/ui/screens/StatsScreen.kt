@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -108,8 +109,9 @@ import com.metrolist.music.utils.rememberPreference
 import com.metrolist.music.viewmodels.ListeningPattern
 import com.metrolist.music.viewmodels.StatsViewModel
 import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
 
-private enum class StatsSection { SONGS, ARTISTS, ALBUMS }
+private enum class StatsSection { SONGS, ARTISTS, GENRES, ALBUMS }
 
 private const val STATS_PREVIEW_COUNT = 5
 
@@ -130,6 +132,7 @@ fun StatsScreen(
     val songs by viewModel.mostPlayedSongsStats.collectAsStateWithLifecycle()
     val artists by viewModel.mostPlayedArtists.collectAsStateWithLifecycle()
     val albums by viewModel.mostPlayedAlbums.collectAsStateWithLifecycle()
+    val genres by viewModel.mostPlayedGenres.collectAsStateWithLifecycle()
     val pattern by viewModel.listeningPattern.collectAsStateWithLifecycle()
 
     val (topSizePref) = rememberPreference(TopSize, "50")
@@ -250,6 +253,24 @@ fun StatsScreen(
             )
         }
     }
+    val genreRows: LazyListScope.(Int) -> Unit = { limit ->
+        val totalGenreTime = genres.sumOf { it.timeListened }.coerceAtLeast(1L)
+        val topGenreTime = (genres.firstOrNull()?.timeListened ?: 0L).coerceAtLeast(1L)
+        itemsIndexed(genres.take(limit), key = { _, genre -> "genre_${genre.genre}" }) { index, genre ->
+            GenreStatsRow(
+                rank = index + 1,
+                genre = genre.genre,
+                share = genre.timeListened.toFloat() / totalGenreTime,
+                barFraction = genre.timeListened.toFloat() / topGenreTime,
+                subtitle =
+                    listOf(
+                        stringResource(R.string.stats_genre_songs, genre.songCount),
+                        listenTime(genre.timeListened),
+                    ).joinToString(" · "),
+                accent = accent,
+            )
+        }
+    }
     val albumRows: LazyListScope.(Int) -> Unit = { limit ->
         itemsIndexed(albums.take(limit), key = { _, album -> "album_${album.id}" }) { index, album ->
             StatsRow(
@@ -350,6 +371,12 @@ fun StatsScreen(
                             }
                             artistRows(STATS_PREVIEW_COUNT)
                         }
+                        if (genres.isNotEmpty()) {
+                            item(key = "genres_title") {
+                                StatsSectionTitle(stringResource(R.string.stats_top_genres)) { expandedName = StatsSection.GENRES.name }
+                            }
+                            genreRows(STATS_PREVIEW_COUNT)
+                        }
                         if (albums.isNotEmpty()) {
                             item(key = "albums_title") {
                                 StatsSectionTitle(stringResource(R.string.stats_top_albums)) { expandedName = StatsSection.ALBUMS.name }
@@ -366,6 +393,7 @@ fun StatsScreen(
                         when (section) {
                             StatsSection.SONGS -> songRows(topSize)
                             StatsSection.ARTISTS -> artistRows(topSize)
+                            StatsSection.GENRES -> genreRows(Int.MAX_VALUE)
                             else -> albumRows(topSize)
                         }
                         item(key = "bottom_space") { Spacer(Modifier.height(24.dp)) }
@@ -373,7 +401,7 @@ fun StatsScreen(
                 }
             }
 
-            if (ShowStatsShuffleAndTransfer && orderedSongs.isNotEmpty() && expanded != StatsSection.ARTISTS && expanded != StatsSection.ALBUMS) {
+            if (ShowStatsShuffleAndTransfer && orderedSongs.isNotEmpty() && expanded != StatsSection.ARTISTS && expanded != StatsSection.ALBUMS && expanded != StatsSection.GENRES) {
                 HideOnScrollFAB(
                     visible = true,
                     lazyListState = mainListState,
@@ -396,6 +424,7 @@ fun StatsScreen(
                             StatsSection.SONGS -> stringResource(R.string.stats_top_songs)
                             StatsSection.ARTISTS -> stringResource(R.string.stats_top_artists)
                             StatsSection.ALBUMS -> stringResource(R.string.stats_top_albums)
+                            StatsSection.GENRES -> stringResource(R.string.stats_top_genres)
                             null -> stringResource(R.string.stats)
                         },
                     )
@@ -578,6 +607,78 @@ private fun StatsRow(
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** A genre line: rank, name, a bar sized against the top genre, and its share of listening time. */
+@Composable
+private fun GenreStatsRow(
+    rank: Int,
+    genre: String,
+    share: Float,
+    barFraction: Float,
+    subtitle: String,
+    accent: Color,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+    ) {
+        Text(
+            text = rank.toString(),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = if (rank == 1) accent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+            modifier = Modifier.widthIn(min = 30.dp),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = genre,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.stats_genre_share, (share * 100).roundToInt().coerceAtLeast(1)),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (rank == 1) accent else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
+            ) {
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth(barFraction.coerceIn(0.03f, 1f))
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(if (rank == 1) accent else accent.copy(alpha = 0.55f)),
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

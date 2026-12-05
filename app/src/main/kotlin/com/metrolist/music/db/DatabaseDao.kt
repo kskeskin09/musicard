@@ -40,6 +40,9 @@ import com.metrolist.music.db.entities.WrapFirstPlayRow
 import com.metrolist.music.db.entities.FormatEntity
 import com.metrolist.music.db.entities.LyricsEntity
 import com.metrolist.music.db.entities.PlayCountEntity
+import com.metrolist.music.db.entities.ArtistGenre
+import com.metrolist.music.db.entities.GenreStat
+import com.metrolist.music.db.entities.PendingGenreSong
 import com.metrolist.music.db.entities.Playlist
 import com.metrolist.music.db.entities.PlaylistEntity
 import com.metrolist.music.db.entities.PlaylistSong
@@ -53,6 +56,7 @@ import com.metrolist.music.db.entities.Song
 import com.metrolist.music.db.entities.SongAlbumMap
 import com.metrolist.music.db.entities.SongArtistMap
 import com.metrolist.music.db.entities.SongEntity
+import com.metrolist.music.db.entities.SongGenre
 import com.metrolist.music.db.entities.SongWithStats
 import com.metrolist.music.extensions.reversed
 import com.metrolist.music.extensions.toSQLiteQuery
@@ -2098,4 +2102,51 @@ interface DatabaseDao {
 
     @Delete
     fun delete(podcast: PodcastEntity)
+
+    // Song genres (kept permanently, filled in the background from the main artist's genre)
+
+    @Query(
+        """
+        SELECT pending.songId AS songId, artist.id AS artistId, artist.name AS artistName
+        FROM (SELECT event.songId AS songId, SUM(event.playTime) AS played
+              FROM event
+                       LEFT JOIN song_genre ON song_genre.songId = event.songId
+              WHERE song_genre.songId IS NULL
+              GROUP BY event.songId) AS pending
+                 JOIN song_artist_map ON song_artist_map.songId = pending.songId
+                 JOIN artist ON artist.id = song_artist_map.artistId
+        WHERE song_artist_map.position = (SELECT MIN(m.position) FROM song_artist_map m WHERE m.songId = pending.songId)
+        ORDER BY pending.played DESC
+        LIMIT :limit
+        """,
+    )
+    suspend fun songsWithoutGenre(limit: Int): List<PendingGenreSong>
+
+    @Query("SELECT * FROM artist_genre WHERE artistId = :artistId")
+    suspend fun artistGenre(artistId: String): ArtistGenre?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertArtistGenre(artistGenre: ArtistGenre)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSongGenres(songGenres: List<SongGenre>)
+
+    @Query(
+        """
+        SELECT song_genre.genre AS genre,
+               SUM(event.playTime) AS timeListened,
+               COUNT(event.id) AS plays,
+               COUNT(DISTINCT event.songId) AS songCount
+        FROM event
+                 JOIN song_genre ON song_genre.songId = event.songId
+        WHERE song_genre.genre != ''
+          AND event.timestamp > :fromTimeStamp AND event.timestamp <= :toTimeStamp
+        GROUP BY song_genre.genre
+        ORDER BY timeListened DESC
+        """,
+    )
+    fun mostPlayedGenres(
+        fromTimeStamp: LocalDateTime,
+        toTimeStamp: LocalDateTime = LocalDateTime.now(),
+    ): Flow<List<GenreStat>>
 }
