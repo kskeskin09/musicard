@@ -3,7 +3,7 @@
 <resources>
     <string name="wrap_intro_greeting">%1$s, yılın nasıl geçti bir bakalım.</string>
     <string name="wrap_intro_greeting_no_name">Yılın nasıl geçti bir bakalım.</string>
-    <string name="wrap_intro_subtitle">1 Ocak\'tan bugüne kadar dinlediklerin.</string>
+    <string name="wrap_intro_subtitle">1 Ocak – 14 Aralık arasında dinlediklerin.</string>
     <string name="wrap_intro_since">Uygulamadaki dinleme geçmişin %1$s tarihinde başlıyor.</string>
     <string name="wrap_start">Başla</string>
     <string name="wrap_loading">Yılın hazırlanıyor…</string>

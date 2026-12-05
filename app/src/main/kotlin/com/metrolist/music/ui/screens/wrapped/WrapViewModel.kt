@@ -41,6 +41,9 @@ object WrapAvailability {
 
     /** On January 1st Wrap still shows the year that just ended. */
     fun year(today: LocalDate = LocalDate.now()): Int = if (today.monthValue == 1) today.year - 1 else today.year
+
+    /** Wrap counts plays from January 1 up to (not including) December 15, when it opens. */
+    fun periodEnd(year: Int): LocalDateTime = LocalDateTime.of(year, 12, 15, 0, 0)
 }
 
 sealed interface WrapUiState {
@@ -64,9 +67,9 @@ constructor(
     @ApplicationContext private val context: Context,
     private val database: MusicDatabase,
     private val syncUtils: SyncUtils,
+    val repository: WrapRepository,
 ) : ViewModel() {
-    private val _state = MutableStateFlow<WrapUiState>(WrapUiState.Loading)
-    val state: StateFlow<WrapUiState> = _state
+    val state: StateFlow<WrapUiState> = repository.state
 
     private val _playlistState = MutableStateFlow(WrapPlaylistState.IDLE)
     val playlistState: StateFlow<WrapPlaylistState> = _playlistState
@@ -75,7 +78,7 @@ constructor(
     private val playlistKey = stringPreferencesKey("wrapPlaylistId${WrapAvailability.year()}")
 
     init {
-        viewModelScope.launch { _state.value = load() }
+        repository.prepare()
         viewModelScope.launch(Dispatchers.IO) {
             val savedId = context.dataStore.data.first()[playlistKey]
             if (savedId != null && database.playlist(savedId).first() != null) {
@@ -86,59 +89,6 @@ constructor(
 
     suspend fun songsByIds(ids: List<String>) = database.getSongsByIds(ids)
 
-    private suspend fun load(): WrapUiState =
-        withContext(Dispatchers.IO) {
-            val today = LocalDate.now()
-            val year = WrapAvailability.year(today)
-            val from = LocalDateTime.of(year, 1, 1, 0, 0).toEpochMillis()
-            val to = LocalDateTime.of(year + 1, 1, 1, 0, 0).toEpochMillis()
-            val rows = database.wrapEvents(from, to)
-            if (rows.isEmpty()) return@withContext WrapUiState.Empty
-
-            val songs = HashMap<String, WrapSongInput>()
-            rows.map { it.songId }.distinct().chunked(500).forEach { ids ->
-                database.getSongsByIds(ids).forEach { song ->
-                    songs[song.id] =
-                        WrapSongInput(
-                            song =
-                                WrapSong(
-                                    id = song.id,
-                                    title = song.song.title,
-                                    artistNames = song.artists.joinToString { it.name },
-                                    thumbnailUrl = song.song.thumbnailUrl,
-                                    durationSec = song.song.duration,
-                                ),
-                            artists = song.artists.map { WrapArtistRef(it.id, it.name, it.thumbnailUrl) },
-                            albumId = song.album?.id ?: song.song.albumId,
-                            albumTitle = song.album?.title ?: song.song.albumName,
-                            albumThumbnailUrl = song.album?.thumbnailUrl,
-                        )
-                }
-            }
-            val plays = rows.map { WrapPlay(it.songId, it.timestamp.toLocalDateTime(), it.playTime) }
-            val firstPlayed = database.wrapFirstPlays().associate { it.songId to it.firstPlayed.toLocalDateTime() }
-            val liked = database.wrapLikedCount(from, to)
-
-            fun compute(genres: Map<String, String>) =
-                WrapCalculator.calculate(year, plays, songs, firstPlayed, liked, genres, today)
-
-            val base = compute(emptyMap())
-            if (base.isEmpty) return@withContext WrapUiState.Empty
-
-            val topArtists =
-                plays
-                    .flatMap { play -> songs[play.songId]?.artists.orEmpty().map { it to play.playMs } }
-                    .groupBy({ it.first.id }, { it })
-                    .map { (_, list) -> list.first().first to list.sumOf { it.second } }
-                    .sortedByDescending { it.second }
-                    .take(25)
-                    .map { it.first }
-            val genres = withTimeoutOrNull(20_000) { WrapGenres(context).genres(topArtists) }.orEmpty()
-            val stats = if (genres.isEmpty()) base else compute(genres)
-            val pages = WrapSongPicker.pages(stats)
-            WrapUiState.Ready(stats, pages, WrapSongPicker.assign(stats, pages))
-        }
-
     /**
      * Saves the year's top 100 as a playlist, most played first. When the user is signed in to
      * YouTube Music it is created in their account as well (Kerem chose this).
@@ -147,7 +97,7 @@ constructor(
         name: String,
         syncWithYouTube: Boolean,
     ) {
-        val ready = _state.value as? WrapUiState.Ready ?: return
+        val ready = state.value as? WrapUiState.Ready ?: return
         if (_playlistState.value != WrapPlaylistState.IDLE) return
         _playlistState.value = WrapPlaylistState.SAVING
         val songIds = ready.stats.topSongs.map { it.song.id }
@@ -175,7 +125,4 @@ constructor(
         }
     }
 
-    private fun LocalDateTime.toEpochMillis() = atZone(ZoneOffset.UTC).toInstant().toEpochMilli()
-
-    private fun Long.toLocalDateTime() = LocalDateTime.ofInstant(Instant.ofEpochMilli(this), ZoneOffset.UTC)
 }
