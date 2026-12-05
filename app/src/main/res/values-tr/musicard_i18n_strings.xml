@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="no_recognition_history">Tanıma geçmişi yok</string>
+    <string name="listen_together_reconnect">Yeniden bağlan</string>
+    <string name="listen_together_hosting">Birlikte Dinle odasını yönetiyorsun</string>
+    <string name="listen_together_listening">Birlikte dinleniyor</string>
+    <string name="listen_together_joined_room">Odaya katıldın: %1$s</string>
+    <string name="listen_together_join_rejected">Katılma isteğin reddedildi: %1$s</string>
+    <string name="listen_together_wants_to_join">%1$s katılmak istiyor</string>
+    <string name="listen_together_kicked">Odadan çıkarıldın: %1$s</string>
+    <string name="listen_together_connection_error">Bağlantı hatası: %1$s</string>
+    <string name="listen_together_server_error">Hata: %1$s</string>
+    <string name="csv_preview_failed">CSV dosyası önizlenemedi</string>
+    <string name="queue_title_selection">Seçilenler</string>
+    <string name="lastfm_error_fields_empty">Kullanıcı adını ve şifreyi gir</string>
+    <string name="lastfm_error_invalid_credentials">Kullanıcı adı veya şifre yanlış</string>
+    <string name="lastfm_error_unavailable">Hizmet şu an kullanılamıyor</string>
+    <string name="lastfm_error_login_failed">Giriş yapılamadı: %1$s</string>
+    <string name="lastfm_error_network">Ağ hatası. İnternet bağlantını kontrol et.</string>
+    <string name="lastfm_error_unexpected">Beklenmeyen bir hata oluştu</string>
+    <string name="podcast_new_episodes">Yeni bölümler</string>
+    <string name="podcast_episodes_for_later">Sonra dinlenecek bölümler</string>
+    <string name="podcast_no_saved_episodes">Kaydedilmiş bölüm yok</string>
+    <string name="pause">Duraklat</string>
+    <string name="theme_desc">Uygulama temanı özelleştir</string>
+    <string name="theme_colors">Tema ve renkler</string>
+    <string name="theme_mode">Tema modu</string>
+    <string name="color_palette">Renk paleti</string>
+    <string name="use_system_colors">Sistem renklerini kullan</string>
+</resources>

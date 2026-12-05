@@ -605,7 +605,7 @@ private fun ThumbnailHeader(
             // Listen Together indicator
             if (listenTogetherRoleState?.value != RoomRole.NONE) {
                 Text(
-                    text = if (listenTogetherRoleState?.value == RoomRole.HOST) "Hosting Listen Together" else "Listening Together",
+                    text = stringResource(if (listenTogetherRoleState?.value == RoomRole.HOST) R.string.listen_together_hosting else R.string.listen_together_listening),
                     style = MaterialTheme.typography.titleMedium,
                     color = textColor
                 )

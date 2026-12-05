@@ -676,7 +676,7 @@
     <string name="recently_converted">Bu yaxınlarda keçid etmiş</string>
     <string name="column_label">Sütun %d</string>
     <string name="discord_connect_description">Dinlədiklərinizi paylaşmaq üçün Discord ilə daxil olun</string>
-    <string name="discord_information_warning">MetroList dinlədiyiniz musiqini paylaşmaq üçün Discord-un açıq OAuth2 və Gateway API-lərindən istifadə edir. Avtorizasiya kodu əldə edildikdən sonra avtomatik bağlanan lokal brauzer sessiyası vasitəsilə həyata keçirilir — heç bir məlumat üçüncü tərəf serverlərinə göndərilmir. Tokeniniz bu cihazda şifrələnmiş parametrlərdə saxlanılır və heç vaxt paylaşılmır. MetroList fəaliyyətinizi yayımlamaq üçün birbaşa wss://gateway.discord.gg ünvanına qoşulur və yalnız tələb olunan minimum əhatə dairəsini (sdk.social_layer_presence) istəyir.</string>
+    <string name="discord_information_warning">Musicard dinlədiyiniz musiqini paylaşmaq üçün Discord-un açıq OAuth2 və Gateway API-lərindən istifadə edir. Avtorizasiya kodu əldə edildikdən sonra avtomatik bağlanan lokal brauzer sessiyası vasitəsilə həyata keçirilir — heç bir məlumat üçüncü tərəf serverlərinə göndərilmir. Tokeniniz bu cihazda şifrələnmiş parametrlərdə saxlanılır və heç vaxt paylaşılmır. Musicard fəaliyyətinizi yayımlamaq üçün birbaşa wss://gateway.discord.gg ünvanına qoşulur və yalnız tələb olunan minimum əhatə dairəsini (sdk.social_layer_presence) istəyir.</string>
     <string name="discord_status_connected">Əlaqəli</string>
     <string name="discord_status_authorizing">İcazə verilir…</string>
     <string name="discord_status_authorized">İcazə verildi</string>

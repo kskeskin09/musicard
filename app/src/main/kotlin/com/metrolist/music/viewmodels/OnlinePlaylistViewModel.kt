@@ -13,6 +13,7 @@ import com.metrolist.innertube.YouTube
 import com.metrolist.innertube.models.PlaylistItem
 import com.metrolist.innertube.models.SongItem
 import com.metrolist.innertube.models.filterVideoSongs
+import com.metrolist.music.R
 import com.metrolist.music.constants.HideVideoSongsKey
 import com.metrolist.music.db.MusicDatabase
 import com.metrolist.music.utils.dataStore
@@ -98,7 +99,7 @@ class OnlinePlaylistViewModel @Inject constructor(
                     .onSuccess { episodes ->
                         playlist.value = PlaylistItem(
                             id = playlistId,
-                            title = "New Episodes",
+                            title = context.getString(R.string.podcast_new_episodes),
                             author = null,
                             songCountText = "${episodes.size} episodes",
                             thumbnail = episodes.firstOrNull()?.thumbnail ?: "",
@@ -124,7 +125,7 @@ class OnlinePlaylistViewModel @Inject constructor(
                     // Use YouTube episodes
                     playlist.value = PlaylistItem(
                         id = playlistId,
-                        title = "Episodes for Later",
+                        title = context.getString(R.string.podcast_episodes_for_later),
                         author = null,
                         songCountText = "${episodes.size} episodes",
                         thumbnail = episodes.firstOrNull()?.thumbnail ?: "",
@@ -189,7 +190,7 @@ class OnlinePlaylistViewModel @Inject constructor(
             timber.log.Timber.d("[SE_LOCAL] Converted to ${songItems.size} SongItems")
             playlist.value = PlaylistItem(
                 id = playlistId,
-                title = "Episodes for Later",
+                title = context.getString(R.string.podcast_episodes_for_later),
                 author = null,
                 songCountText = "${songItems.size} episodes",
                 thumbnail = songItems.firstOrNull()?.thumbnail ?: "",
@@ -204,7 +205,7 @@ class OnlinePlaylistViewModel @Inject constructor(
             timber.log.Timber.d("[SE_LOCAL] Done, isLoading=false")
         } else {
             timber.log.Timber.d("[SE_LOCAL] No saved episodes found")
-            _error.value = "No saved episodes"
+            _error.value = context.getString(R.string.podcast_no_saved_episodes)
             _isLoading.value = false
         }
     }

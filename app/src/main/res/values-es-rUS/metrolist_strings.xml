@@ -496,7 +496,7 @@
     <string name="discord_buttons">Botones</string>
     <string name="discord_button_1">Botón 1</string>
     <string name="discord_button_2">Botón 2</string>
-    <string name="discord_information_warning">Musicard utiliza las APIs públicas OAuth2 y Gateway de Discord para compartir lo que estás escuchando. La autorización se realiza a través de una sesión de navegador local que se cierra automáticamente tras capturar el código: no se envía nada a servidores de terceros. Tu token se almacena en este dispositivo en preferencias cifradas y nunca se comparte. MetroList se conecta directamente a wss://gateway.discord.gg para publicar tu actividad y solo solicita el alcance mínimo requerido (sdk.social_layer_presence).</string>
+    <string name="discord_information_warning">Musicard utiliza las APIs públicas OAuth2 y Gateway de Discord para compartir lo que estás escuchando. La autorización se realiza a través de una sesión de navegador local que se cierra automáticamente tras capturar el código: no se envía nada a servidores de terceros. Tu token se almacena en este dispositivo en preferencias cifradas y nunca se comparte. Musicard se conecta directamente a wss://gateway.discord.gg para publicar tu actividad y solo solicita el alcance mínimo requerido (sdk.social_layer_presence).</string>
     <string name="discord_activity_type">Tipo de actividad</string>
     <string name="discord_activity_playing">Reproduciendo</string>
     <string name="discord_activity_listening">Escuchando</string>
