@@ -34,6 +34,7 @@ val SettingsSearchIndex: List<SettingsSearchEntry> =
     SettingsSearchEntry(R.string.like_icon_color, R.string.appearance, "settings/appearance"),
     SettingsSearchEntry(R.string.player_background, R.string.appearance, "settings/appearance"),
     SettingsSearchEntry(R.string.lyric_style, R.string.appearance, "settings/appearance"),
+    SettingsSearchEntry(R.string.mini_lyrics_enlarge_current, R.string.appearance, "settings/appearance"),
     SettingsSearchEntry(R.string.lyrics_blur, R.string.appearance, "settings/appearance"),
     SettingsSearchEntry(R.string.mini_player_edge_effect, R.string.appearance, "settings/appearance"),
     SettingsSearchEntry(R.string.mini_player_blur, R.string.appearance, "settings/appearance"),

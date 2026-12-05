@@ -974,6 +974,9 @@ fun CompactLyrics(
     val respectAgentPositioning by rememberPreference(RespectAgentPositioningKey, true)
     val lyricsTextPosition by rememberEnumPreference(LyricsTextPositionKey, LyricsPosition.CENTER)
     val modern = rememberEnumPreference(LyricStyleKey, LyricStyle.CLASSIC).value == LyricStyle.MODERN
+    // "Enlarge current line in mini lyrics": off keeps the current line at the size of the others
+    // (still bold and bright).
+    val enlargeCurrent by rememberPreference(com.metrolist.music.constants.MiniLyricsEnlargeCurrentKey, true)
     val lyricsBlurPreference by rememberPreference(LyricsBlurKey, false)
     val lyricsBlur = lyricsBlurPreference && !com.metrolist.music.utils.LocalBatterySaver.current.blur
     val lyricsBlurKeepNeighbors by rememberPreference(com.metrolist.music.constants.LyricsBlurKeepNeighborsKey, true)
@@ -1195,7 +1198,7 @@ fun CompactLyrics(
 
     val typography = MaterialTheme.typography
     val compactStyles =
-        remember(typography) {
+        remember(typography, enlargeCurrent) {
             val shared =
                 TextStyle(
                     platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -1206,7 +1209,10 @@ fun CompactLyrics(
                         ),
                 )
             CompactStyles(
-                active = typography.titleLarge.copy(fontWeight = FontWeight.Bold).merge(shared),
+                active =
+                    (if (enlargeCurrent) typography.titleLarge else typography.bodyLarge)
+                        .copy(fontWeight = FontWeight.Bold)
+                        .merge(shared),
                 inactive = typography.bodyLarge.copy(fontWeight = FontWeight.Medium).merge(shared),
                 background = typography.bodyMedium.copy(fontStyle = FontStyle.Italic).merge(shared),
             )
@@ -1217,6 +1223,8 @@ fun CompactLyrics(
             LyricsPosition.CENTER -> 0f
             LyricsPosition.RIGHT -> 1f
         }
+
+    val textMeasurer = androidx.compose.ui.text.rememberTextMeasurer()
 
     Box(modifier = modifier.fillMaxSize()) {
     LazyColumn(
@@ -1309,12 +1317,13 @@ fun CompactLyrics(
                         animationSpec = tween(LineScrollMillis, easing = FastOutSlowInEasing),
                         label = "lineActiveness",
                     )
-                    val compactStyle =
-                        when {
-                            line.isBackground -> compactStyles.background
-                            else -> lerp(compactStyles.inactive, compactStyles.active, activeness)
-                        }
-                    val style =
+                    // The line's style at a given activeness (0 = like the other lines, 1 = current).
+                    val styleAt: (Float) -> TextStyle = { level ->
+                        val compactStyle =
+                            when {
+                                line.isBackground -> compactStyles.background
+                                else -> lerp(compactStyles.inactive, compactStyles.active, level)
+                            }
                         if (fraction == 0f) {
                             compactStyle
                         } else {
@@ -1331,6 +1340,8 @@ fun CompactLyrics(
                                 fraction,
                             )
                         }
+                    }
+                    val style = styleAt(activeness)
                     val compactDim = if (line.isBackground) 0.4f else 0.5f
                     val fullDim =
                         when {
@@ -1386,7 +1397,30 @@ fun CompactLyrics(
                     )
                     val blurRadius = lerp(compactBlur, fullBlur, fraction) * lyricsBlurStrength
                     val words = line.words
-                    val textModifier = Modifier.fillMaxWidth().wrapContentWidth(BiasAlignment.Horizontal(bias))
+                    // Word-timed lines show the same text whether they are sweeping or not, so a
+                    // line that stops being current never wraps differently once its fade ends.
+                    val shownText = remember(line) { if (words.isNullOrEmpty()) line.text else wordsLineText(words) }
+                    // While a line grows or shrinks, its text can wrap onto one more (or one less)
+                    // row at some point, which made its height, and every line after it, jump in
+                    // the middle of the slide: the new line overshot and slid back. The height now
+                    // moves evenly from the size the line has at rest to the size it ends with.
+                    val textModifier =
+                        Modifier
+                            .layout { measurable, constraints ->
+                                val placeable = measurable.measure(constraints)
+                                val level = activeness
+                                if (level <= 0f || level >= 1f || line.isBackground) {
+                                    return@layout layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                                }
+                                val measureConstraints = androidx.compose.ui.unit.Constraints(maxWidth = constraints.maxWidth)
+                                val restHeight = textMeasurer.measure(shownText, styleAt(0f), constraints = measureConstraints).size.height
+                                val currentHeight = textMeasurer.measure(shownText, styleAt(1f), constraints = measureConstraints).size.height
+                                val height = (restHeight + (currentHeight - restHeight) * level).roundToInt()
+                                layout(placeable.width, height) {
+                                    placeable.place(0, (height - placeable.height) / 2)
+                                }
+                            }.fillMaxWidth()
+                            .wrapContentWidth(BiasAlignment.Horizontal(bias))
                     Box(
                         modifier =
                             Modifier
@@ -1431,7 +1465,7 @@ fun CompactLyrics(
                             )
                         } else {
                             Text(
-                                text = line.text,
+                                text = shownText,
                                 style = style,
                                 color = color.copy(alpha = if (!synced) 1f else dimAlpha + (1f - dimAlpha) * activeness),
                                 textAlign = textAlign,
@@ -1483,6 +1517,15 @@ fun CompactLyrics(
 }
 
 private const val AutoReturnMillis = 3000L
+
+/** A word-timed line's text, built the same way [SweepingWordsLine] builds it. */
+private fun wordsLineText(words: List<WordTimestamp>): String =
+    buildString {
+        words.forEach { word ->
+            append(word.text)
+            if (word.hasTrailingSpace) append(' ')
+        }
+    }
 
 /** Quick at first, slowing down as it arrives. */
 private val GlideEasing = androidx.compose.animation.core.CubicBezierEasing(0.15f, 0.85f, 0.25f, 1f)

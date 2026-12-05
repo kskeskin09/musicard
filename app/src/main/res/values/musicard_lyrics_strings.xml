@@ -18,4 +18,6 @@
     <string name="prefetch_next_lyrics_desc">Also fetches the lyrics of upcoming songs in the queue before they start, so they show up right away. Uses extra internet data. Paused while battery optimization is active</string>
     <string name="prefetch_next_lyrics_count">Songs to fetch ahead: %1$d</string>
     <string name="prefetch_next_lyrics_count_desc">How many upcoming songs in the queue get their lyrics fetched early</string>
+    <string name="mini_lyrics_enlarge_current">Enlarge current line in mini lyrics</string>
+    <string name="mini_lyrics_enlarge_current_desc">In the small lyrics box under the player, the line being sung is shown larger. When off, all lines keep the same size; the current line is still highlighted</string>
 </resources>

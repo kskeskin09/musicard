@@ -512,6 +512,9 @@ val PageBackgroundKey = stringPreferencesKey("pageBackground")
 val PageEdgeToEdgeCoverKey = booleanPreferencesKey("pageEdgeToEdgeCover")
 
 val LyricStyleKey = stringPreferencesKey("lyricStyle")
+
+/** In the small lyrics box under the player, the current line is drawn larger than the others. */
+val MiniLyricsEnlargeCurrentKey = booleanPreferencesKey("miniLyricsEnlargeCurrent")
 val LyricsBlurKey = booleanPreferencesKey("lyricsBlur")
 val LyricsBlurKeepNeighborsKey = booleanPreferencesKey("lyricsBlurKeepNeighbors")
 val LyricsBlurStrengthKey = floatPreferencesKey("lyricsBlurStrength")

@@ -232,6 +232,8 @@ fun AppearanceSettings(
     val (lyricStyle, onLyricStyleChange) =
         rememberEnumPreference(LyricStyleKey, defaultValue = LyricStyle.CLASSIC)
     val (lyricsBlur, onLyricsBlurChange) = rememberPreference(LyricsBlurKey, defaultValue = false)
+    val (miniLyricsEnlarge, onMiniLyricsEnlargeChange) =
+        rememberPreference(com.metrolist.music.constants.MiniLyricsEnlargeCurrentKey, defaultValue = true)
     val (lyricsBlurKeepNeighbors, onLyricsBlurKeepNeighborsChange) =
         rememberPreference(com.metrolist.music.constants.LyricsBlurKeepNeighborsKey, defaultValue = true)
     val (lyricsBlurStrength, onLyricsBlurStrengthChange) =
@@ -1504,6 +1506,30 @@ fun AppearanceSettings(
                                 )
                             },
                             onClick = { showLyricStyleDialog = true },
+                        ),
+                    )
+                    add(
+                        Material3SettingsItem(
+                            icon = painterResource(R.drawable.lyrics),
+                            title = { Text(stringResource(R.string.mini_lyrics_enlarge_current)) },
+                            description = { Text(stringResource(R.string.mini_lyrics_enlarge_current_desc)) },
+                            trailingContent = {
+                                Switch(
+                                    checked = miniLyricsEnlarge,
+                                    onCheckedChange = onMiniLyricsEnlargeChange,
+                                    thumbContent = {
+                                        Icon(
+                                            painter =
+                                                painterResource(
+                                                    id = if (miniLyricsEnlarge) R.drawable.check else R.drawable.close,
+                                                ),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(SwitchDefaults.IconSize),
+                                        )
+                                    },
+                                )
+                            },
+                            onClick = { onMiniLyricsEnlargeChange(!miniLyricsEnlarge) },
                         ),
                     )
                     add(
