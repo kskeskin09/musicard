@@ -92,6 +92,34 @@ interface DatabaseDao {
     @Query("SELECT id FROM song WHERE inLibrary IS NOT NULL OR liked OR totalPlayTime > 0")
     suspend fun knownSongIds(): List<String>
 
+    /**
+     * Songs the user has in the library, liked or listened to whose name or artist contains [word],
+     * most played first. Used to put the user's own songs first in the search suggestions.
+     */
+    @Transaction
+    @Query(
+        """
+    SELECT * FROM song
+    WHERE (inLibrary IS NOT NULL OR liked OR totalPlayTime > 0)
+    AND isLocal = 0 AND isEpisode = 0
+    AND (
+        title LIKE '%' || :word || '%'
+        OR EXISTS (
+            SELECT 1 FROM song_artist_map
+            JOIN artist ON song_artist_map.artistId = artist.id
+            WHERE song_artist_map.songId = song.id
+            AND artist.name LIKE '%' || :word || '%'
+        )
+    )
+    ORDER BY (inLibrary IS NOT NULL OR liked) DESC, totalPlayTime DESC
+    LIMIT :limit
+    """
+    )
+    suspend fun knownSongsMatching(
+        word: String,
+        limit: Int = 200,
+    ): List<Song>
+
     /** The same songs as [knownSongIds], as entities (to look for them in search, see OnlineSearchViewModel). */
     @Query("SELECT * FROM song WHERE inLibrary IS NOT NULL OR liked OR totalPlayTime > 0")
     suspend fun knownSongEntities(): List<SongEntity>

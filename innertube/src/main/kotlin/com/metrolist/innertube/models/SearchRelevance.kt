@@ -67,6 +67,17 @@ object SearchRelevance {
         return typed.sumOf { wordMatch(it, words) } / typed.size
     }
 
+    /** True when every typed word is in the item's name or artist (or starts a word there). */
+    fun matchesAllWords(
+        query: String,
+        item: YTItem,
+    ): Boolean {
+        val typed = tokens(query).distinct()
+        if (typed.isEmpty()) return false
+        val words = tokens(item.title) + tokens(artistText(item))
+        return typed.all { wordMatch(it, words) > 0.0 }
+    }
+
     fun score(
         query: String,
         item: YTItem,
