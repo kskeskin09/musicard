@@ -1014,7 +1014,7 @@ private fun PageAlignedGlass(url: String) {
 
 /** The glass player background (the blurred, darkened cover) at mini player size. */
 @Composable
-private fun MiniGlassBackground(thumbnailUrl: String?) {
+internal fun MiniGlassBackground(thumbnailUrl: String?) {
     val context = LocalContext.current
     // Modifier.blur needs Android 12; older versions stretch a tiny image instead.
     val canBlur = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
