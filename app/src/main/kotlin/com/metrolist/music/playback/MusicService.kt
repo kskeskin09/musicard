@@ -1542,11 +1542,11 @@ class MusicService :
                 hasAudioFocus = true
                 audioFocusVolumeMultiplier.value = 1f
 
-                if (wasPlayingBeforeAudioFocusLoss && !player.isPlaying && !reentrantFocusGain) {
+                if (wasPlayingBeforeAudioFocusLoss && !player.isPlaying && !reentrantFocusGain && !shortsOpen) {
                     reentrantFocusGain = true
                     scope.launch {
                         delay(300)
-                        if (hasAudioFocus && wasPlayingBeforeAudioFocusLoss && !player.isPlaying) {
+                        if (hasAudioFocus && wasPlayingBeforeAudioFocusLoss && !player.isPlaying && !shortsOpen) {
                             if (castConnectionHandler?.isCasting?.value != true) {
                                 player.play()
                             }
@@ -3821,7 +3821,7 @@ class MusicService :
 
                         Timber.tag(TAG).d("Retrying playback for $mediaId after AudioTrack error")
 
-                        if (wasPlayingBeforeAudioFocusLoss) {
+                        if (wasPlayingBeforeAudioFocusLoss && !shortsOpen) {
                             delay(500) // Brief delay to allow renderer to be ready
                             if (hasAudioFocus && playerInitialized.value) {
                                 if (castConnectionHandler?.isCasting?.value != true) {
@@ -4085,7 +4085,7 @@ class MusicService :
                 player.pause()
             }
         } else if (volume > 0 && !muted && pauseOnMute) {
-            if (wasPlayingBeforeVolumeMute && !player.isPlaying && castConnectionHandler?.isCasting?.value != true) {
+            if (wasPlayingBeforeVolumeMute && !player.isPlaying && !shortsOpen && castConnectionHandler?.isCasting?.value != true) {
                 wasPlayingBeforeVolumeMute = false
                 isPausedByVolumeMute = false
                 player.play()
@@ -4430,6 +4430,17 @@ class MusicService :
     }
 
     private val shortsPlayers = arrayOfNulls<ExoPlayer>(2)
+
+    /**
+     * True while the song shorts are on screen. The main song stays paused then: nothing resumes
+     * it by itself (audio focus coming back, playback recovery). Only the listener pressing play
+     * (notification, headphones) does, and that closes the shorts.
+     */
+    var shortsOpen = false
+        set(value) {
+            field = value
+            if (value) wasPlayingBeforeAudioFocusLoss = false
+        }
 
     /**
      * Two players for "Find New Musics" (the song shorts in Search), which take turns like the

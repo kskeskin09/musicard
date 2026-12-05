@@ -140,6 +140,7 @@ fun FindNewMusicScreen(viewModel: FindNewMusicViewModel = hiltViewModel()) {
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
     val context = LocalContext.current
+    val navController = com.metrolist.music.LocalNavController.current
 
     val initialPage = remember { songs.indexOfFirst { it.id == repository.currentId }.coerceAtLeast(0) }
     val pagerState = rememberPagerState(initialPage = initialPage) { songs.size }
@@ -158,11 +159,28 @@ fun FindNewMusicScreen(viewModel: FindNewMusicViewModel = hiltViewModel()) {
 
     LaunchedEffect(Unit) { repository.ensureLoaded() }
 
-    // The app's own music pauses while the shorts play, and comes back afterwards.
+    // The app's own music pauses while the shorts play, and comes back once they are closed;
+    // pausing a short never brings it back. The notification keeps showing that song, paused.
+    // Pressing play there (or on headphones) closes the shorts and plays it.
     DisposableEffect(playerConnection, audio) {
         val mainPlayer = playerConnection?.player
         val resumeMain = mainPlayer?.isPlaying == true
+        service?.shortsOpen = true
         mainPlayer?.pause()
+        var closing = false
+        val mainListener =
+            object : Player.Listener {
+                override fun onPlayWhenReadyChanged(
+                    playWhenReady: Boolean,
+                    reason: Int,
+                ) {
+                    if (!playWhenReady || closing) return
+                    closing = true
+                    audio?.pauseForApp()
+                    if (navController.currentDestination?.route == "find_new_music") navController.navigateUp()
+                }
+            }
+        mainPlayer?.addListener(mainListener)
         val window = (context as? android.app.Activity)?.window
         val insets = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
         val lightBars = insets?.isAppearanceLightStatusBars
@@ -177,12 +195,14 @@ fun FindNewMusicScreen(viewModel: FindNewMusicViewModel = hiltViewModel()) {
             }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            mainPlayer?.removeListener(mainListener)
+            service?.shortsOpen = false
             lifecycleOwner.lifecycle.removeObserver(observer)
             audio?.let { repository.savePosition(it.currentId, it.positionMs) }
             repository.onClosed()
             audio?.release()
             if (lightBars != null) insets?.isAppearanceLightStatusBars = lightBars
-            if (mainPlayer != null && resumeMain && mainPlayer.playbackState != Player.STATE_IDLE) {
+            if (mainPlayer != null && resumeMain && !mainPlayer.playWhenReady && mainPlayer.playbackState != Player.STATE_IDLE) {
                 mainPlayer.play()
             }
         }
