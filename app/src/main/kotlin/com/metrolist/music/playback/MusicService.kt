@@ -1542,11 +1542,11 @@ class MusicService :
                 hasAudioFocus = true
                 audioFocusVolumeMultiplier.value = 1f
 
-                if (wasPlayingBeforeAudioFocusLoss && !player.isPlaying && !reentrantFocusGain) {
+                if (wasPlayingBeforeAudioFocusLoss && !player.isPlaying && !reentrantFocusGain && !shortsOpen) {
                     reentrantFocusGain = true
                     scope.launch {
                         delay(300)
-                        if (hasAudioFocus && wasPlayingBeforeAudioFocusLoss && !player.isPlaying) {
+                        if (hasAudioFocus && wasPlayingBeforeAudioFocusLoss && !player.isPlaying && !shortsOpen) {
                             if (castConnectionHandler?.isCasting?.value != true) {
                                 player.play()
                             }
@@ -3821,7 +3821,7 @@ class MusicService :
 
                         Timber.tag(TAG).d("Retrying playback for $mediaId after AudioTrack error")
 
-                        if (wasPlayingBeforeAudioFocusLoss) {
+                        if (wasPlayingBeforeAudioFocusLoss && !shortsOpen) {
                             delay(500) // Brief delay to allow renderer to be ready
                             if (hasAudioFocus && playerInitialized.value) {
                                 if (castConnectionHandler?.isCasting?.value != true) {
@@ -4085,7 +4085,7 @@ class MusicService :
                 player.pause()
             }
         } else if (volume > 0 && !muted && pauseOnMute) {
-            if (wasPlayingBeforeVolumeMute && !player.isPlaying && castConnectionHandler?.isCasting?.value != true) {
+            if (wasPlayingBeforeVolumeMute && !player.isPlaying && !shortsOpen && castConnectionHandler?.isCasting?.value != true) {
                 wasPlayingBeforeVolumeMute = false
                 isPausedByVolumeMute = false
                 player.play()
@@ -4426,6 +4426,109 @@ class MusicService :
         wrapPreviewPlayers.forEachIndexed { i, player ->
             player?.release()
             wrapPreviewPlayers[i] = null
+        }
+    }
+
+    private val shortsPlayers = arrayOfNulls<ExoPlayer>(2)
+
+    /**
+     * True while the song shorts are on screen. The main song stays paused then: nothing resumes
+     * it by itself (audio focus coming back, playback recovery). Only the listener pressing play
+     * (notification, headphones) does, and that closes the shorts.
+     */
+    var shortsOpen = false
+        set(value) {
+            field = value
+            if (value) wasPlayingBeforeAudioFocusLoss = false
+        }
+
+    /**
+     * Two players for "Find New Musics" (the song shorts in Search), which take turns like the
+     * Wrap ones: one plays while the next song waits ready in the other. They load songs like the
+     * main player (cache, downloads, stream resolving) but don't record history or touch the queue.
+     */
+    fun shortsPlayer(slot: Int): ExoPlayer =
+        shortsPlayers[slot] ?: ExoPlayer
+            .Builder(this)
+            .setMediaSourceFactory(createMediaSourceFactory(VolumeNormalizationAudioProcessor()) { shortsPlayers[slot] })
+            .setAudioAttributes(
+                AudioAttributes
+                    .Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .build(),
+                false,
+            ).build()
+            .also { shortsPlayers[slot] = it }
+
+    fun releaseShortsPlayers() {
+        shortsPlayers.forEachIndexed { i, player ->
+            player?.release()
+            shortsPlayers[i] = null
+        }
+    }
+
+    /** True when some of the song is already stored (song cache or downloads). */
+    fun isSongCached(mediaId: String): Boolean =
+        runCatching {
+            playerCache.getCachedSpans(mediaId).isNotEmpty() || downloadCache.getCachedSpans(mediaId).isNotEmpty()
+        }.getOrDefault(false)
+
+    /** True when the whole song is stored, so prefetching it again would do nothing. */
+    fun isSongFullyCached(mediaId: String): Boolean =
+        runCatching {
+            listOf(downloadCache, playerCache).any { cache ->
+                val length = ContentMetadata.getContentLength(cache.getContentMetadata(mediaId))
+                length > 0 && cache.isCached(mediaId, 0, length)
+            }
+        }.getOrDefault(false)
+
+    /**
+     * Stores a whole song in the song cache ahead of time, for the song shorts: it is read once
+     * through the same path the players use (stream lookup included), so playing it later needs
+     * no network. Blocking; call it off the main thread.
+     */
+    fun prefetchSongToCache(mediaId: String) {
+        val dataSource = createDataSourceFactory(VolumeNormalizationAudioProcessor()) { null }.createDataSource()
+        try {
+            dataSource.open(
+                androidx.media3.datasource.DataSpec
+                    .Builder()
+                    .setUri(mediaId)
+                    .setKey(mediaId)
+                    .build(),
+            )
+            val buffer = ByteArray(64 * 1024)
+            while (!Thread.currentThread().isInterrupted) {
+                if (dataSource.read(buffer, 0, buffer.size) == C.RESULT_END_OF_INPUT) break
+            }
+        } finally {
+            runCatching { dataSource.close() }
+        }
+    }
+
+    /** Removes a song from the song cache (never from downloads). */
+    fun removeSongFromCache(mediaId: String) {
+        runCatching { playerCache.removeResource(mediaId) }
+    }
+
+    /** Likes or unlikes any song (not only the playing one), adding it to the database if needed. */
+    fun toggleLikeSong(metadata: com.metrolist.music.models.MediaMetadata) {
+        scope.launch(Dispatchers.IO) {
+            val existing = database.song(metadata.id).first()?.song
+            val toggled = (existing ?: metadata.toSongEntity()).toggleLike()
+            database.query {
+                if (existing == null) insert(metadata, com.metrolist.music.db.entities.SongEntity::toggleLike) else update(toggled)
+                syncUtils.likeSong(toggled)
+                if (dataStore.get(AutoDownloadOnLikeKey, false) && toggled.liked) {
+                    downloadUtil.download(toggled.id)
+                }
+            }
+            withContext(Dispatchers.Main) {
+                if (player.currentMediaItem?.mediaId == metadata.id) {
+                    currentMediaMetadata.value = player.currentMetadata
+                }
+            }
         }
     }
 

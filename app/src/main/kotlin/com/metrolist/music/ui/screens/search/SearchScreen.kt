@@ -487,6 +487,14 @@ private fun SearchBrowsePage(
                 )
             }
         }
+        // "Find New Musics": opens the song shorts. Only here, on the search page at rest.
+        item(key = "find_new_music") {
+            FindNewMusicTile(
+                pageBackground = pageBackground,
+                onClick = { navController.navigate("find_new_music") },
+                modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 20.dp),
+            )
+        }
         val pageReady = sections != null
         if (!pageReady) {
             item(key = "genres_loading") {
@@ -613,6 +621,44 @@ private fun SearchBrowsePage(
 /** YouTube writes "Moods & moments"; every word after an "&" gets a capital letter ("Moods & Moments"). */
 private fun capitalizeAfterAmpersand(title: String): String =
     Regex("&(\\s+)(\\p{Ll})").replace(title) { m -> "&" + m.groupValues[1] + m.groupValues[2].uppercase() }
+
+/** The entry to the song shorts: a wide tile as tall as a mood tile, in the theme's colors. */
+@Composable
+private fun FindNewMusicTile(
+    pageBackground: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val start = androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.primary, pageBackground, 0.35f)
+    val end = androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.tertiary, pageBackground, 0.45f)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .height(84.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(Brush.linearGradient(listOf(start, end)))
+                .clickable(onClick = onClick)
+                .padding(horizontal = 20.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.find_new_music),
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(
+            painter = painterResource(R.drawable.music_note),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.size(28.dp),
+        )
+    }
+}
 
 /** A mood or genre: a rounded tile in a calm version of its YouTube color, with its name. */
 @Composable
