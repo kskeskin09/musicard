@@ -5,6 +5,7 @@
 
 package com.metrolist.music.ui.screens
 
+import androidx.compose.animation.ExitTransition
 import android.app.Activity
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -465,7 +466,13 @@ fun NavGraphBuilder.navigationBuilder(
         )
     }
 
-    composable("wrapped") {
+    // Wrap hides the mini player and tab bar, which come back the moment the route changes, so
+    // Wrap closes at once instead of fading out behind them.
+    composable(
+        "wrapped",
+        exitTransition = { ExitTransition.None },
+        popExitTransition = { ExitTransition.None },
+    ) {
         WrappedScreen()
     }
 

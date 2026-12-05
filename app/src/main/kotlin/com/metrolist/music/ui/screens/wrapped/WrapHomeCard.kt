@@ -27,6 +27,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
@@ -55,13 +56,16 @@ fun WrapHomeCard(
 ) {
     val year = WrapAvailability.year()
     val state by viewModel.state.collectAsState()
+    // Front to back: top song, top album, top artist (Kerem's order).
     val covers =
-        (state as? WrapUiState.Ready)
-            ?.stats
-            ?.topSongs
-            ?.take(3)
-            ?.map { it.song.thumbnailUrl }
-            .orEmpty()
+        (state as? WrapUiState.Ready)?.stats?.let { stats ->
+            val topArtist = stats.topArtists.firstOrNull()
+            listOfNotNull(
+                stats.topSongs.firstOrNull()?.song?.thumbnailUrl,
+                stats.topAlbums.firstOrNull()?.thumbnailUrl,
+                topArtist?.let { it.artist.thumbnailUrl ?: it.songs.firstOrNull()?.song?.thumbnailUrl },
+            )
+        }.orEmpty()
 
     Box(
         modifier =
@@ -131,6 +135,7 @@ fun WrapHomeCard(
                                     .size(92.dp - (index * 8).dp)
                                     .shadow(10.dp, RoundedCornerShape(14.dp))
                                     .clip(RoundedCornerShape(14.dp))
+                                    .blur(7.dp)
                                     .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
                                     .background(Color.White.copy(alpha = 0.2f)),
                         )

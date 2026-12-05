@@ -96,6 +96,22 @@ import androidx.compose.foundation.border
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.foundation.isSystemInDarkTheme
+import com.metrolist.music.constants.AppLogoKey
+import com.metrolist.music.constants.LogoThemeKey
+import com.metrolist.music.utils.AppLogo
+import com.metrolist.music.utils.LogoTheme
+import com.metrolist.music.utils.rememberEnumPreference
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.delay
 
 private val PageColors =
     mapOf(
@@ -353,7 +369,7 @@ private fun WrapBackground(
 ) {
     val target = cover ?: PageColors.getValue(page)
     val colors = target.mapIndexed { i, color -> animateColorAsState(color, tween(900), label = "wrap_bg_$i").value }
-    WrapBubbles(colors = colors, seed = page.ordinal)
+    WrapBubbles(colors = colors, seed = page.ordinal, loopMs = 120_000)
 }
 
 @Composable
@@ -505,14 +521,25 @@ private fun ColumnScope.IntroPage(
 ) {
     val accountName by rememberPreference(AccountNameKey, "")
     val firstName = accountName.trim().substringBefore(' ')
-    Spacer(Modifier.height(40.dp))
+    Spacer(Modifier.height(56.dp))
+    // The launcher logo and colours the user picked in Settings > Appearance > Logo.
+    val appLogo by rememberEnumPreference(AppLogoKey, defaultValue = AppLogo.SINGLE_NOTE)
+    val logoTheme by rememberEnumPreference(LogoThemeKey, defaultValue = LogoTheme.BLACK)
+    val (logoBackground, logoGlyph) = logoTheme.colors(isSystemInDarkTheme())
     Box(
-        modifier = Modifier.reveal().size(76.dp).clip(RoundedCornerShape(22.dp)).background(Color.White.copy(alpha = 0.18f)),
+        modifier =
+            Modifier
+                .reveal()
+                .size(76.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(logoBackground)
+                .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(22.dp)),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(painterResource(R.drawable.music_note), contentDescription = null, tint = Color.White, modifier = Modifier.size(40.dp))
+        // The glyph sits in a 108dp adaptive canvas, so it's drawn larger than the tile, as launchers do.
+        Icon(painterResource(appLogo.glyph), contentDescription = null, tint = logoGlyph, modifier = Modifier.requiredSize(114.dp))
     }
-    Spacer(Modifier.height(26.dp))
+    Spacer(Modifier.height(10.dp))
     Label("Musicard")
     Text(
         text = "Wrap\n${stats.year}",
@@ -596,8 +623,9 @@ private fun MinutesPage(stats: WrapStats) {
 }
 
 /**
- * The top 5 as a countdown: #5 to #2 come in one by one from the bottom, then #1 pops in with
- * its big cover and a burst of confetti.
+ * The top 5 as a countdown. Each song comes in at the top and pushes the ones before it down:
+ * #5, then #4 above it, and so on; #1 arrives last with its big cover, pushing the rest further
+ * down, and a burst of confetti.
  */
 @Composable
 private fun TopSongsPage(
@@ -606,8 +634,22 @@ private fun TopSongsPage(
 ) {
     val top = stats.topSongs.take(5)
     val first = top.firstOrNull() ?: return
-    val step = 380
-    val firstDelay = 300 + (top.size - 1) * step
+    val active = LocalWrapActive.current
+    val step = 600L
+    // How many songs are showing, counted from the bottom of the list.
+    var shown by remember { mutableIntStateOf(0) }
+    LaunchedEffect(active) {
+        shown = 0
+        if (active) {
+            delay(400)
+            for (count in 1..top.size) {
+                shown = count
+                delay(step)
+            }
+        }
+    }
+    val firstDelay = (400 + (top.size - 1) * step).toInt()
+    val enterSpec = tween<IntSize>(480, easing = FastOutSlowInEasing)
     CompositionLocalProvider(LocalReveal provides null) {
         Text(
             stringResource(R.string.wrap_top_songs_label).uppercase(),
@@ -618,25 +660,36 @@ private fun TopSongsPage(
             modifier = Modifier.revealAt(delayMs = 100),
         )
         Spacer(Modifier.height(12.dp))
-        Column(modifier = Modifier.revealAt(delayMs = firstDelay, fromScale = 0.6f)) {
-            Box(modifier = Modifier.confetti(delayMs = firstDelay + 150).clickable { onPick(first.song) }) {
-                Cover(first.song.thumbnailUrl, 150, RoundedCornerShape(18.dp))
+        AnimatedVisibility(
+            visible = shown >= top.size,
+            enter = expandVertically(enterSpec, expandFrom = Alignment.Top) + fadeIn(tween(420)) + scaleIn(tween(520), initialScale = 0.6f),
+            exit = ExitTransition.None,
+        ) {
+            Column(modifier = Modifier.padding(bottom = 8.dp)) {
+                Box(modifier = Modifier.confetti(delayMs = firstDelay + 200).clickable { onPick(first.song) }) {
+                    Cover(first.song.thumbnailUrl, 150, RoundedCornerShape(18.dp))
+                }
+                Spacer(Modifier.height(10.dp))
+                Title(first.song.title, 24)
+                Body("${first.song.artistNames} · ${stringResource(R.string.wrap_plays_count, first.plays)} · ${durationText(first.ms)}")
             }
-            Spacer(Modifier.height(10.dp))
-            Title(first.song.title, 24)
-            Body("${first.song.artistNames} · ${stringResource(R.string.wrap_plays_count, first.plays)} · ${durationText(first.ms)}")
         }
-        Spacer(Modifier.height(8.dp))
         top.drop(1).forEachIndexed { i, item ->
             val rank = i + 2
-            SongRow(
-                rank = rank,
-                title = item.song.title,
-                subtitle = "${item.song.artistNames} · ${stringResource(R.string.wrap_plays_count, item.plays)}",
-                thumbnailUrl = item.song.thumbnailUrl,
-                modifier = Modifier.revealAt(delayMs = 300 + (top.size - rank) * step),
-                onClick = { onPick(item.song) },
-            )
+            AnimatedVisibility(
+                visible = shown >= top.size - rank + 1,
+                enter = expandVertically(enterSpec, expandFrom = Alignment.Top) + fadeIn(tween(420)),
+                exit = ExitTransition.None,
+            ) {
+                SongRow(
+                    rank = rank,
+                    title = item.song.title,
+                    subtitle = "${item.song.artistNames} · ${stringResource(R.string.wrap_plays_count, item.plays)}",
+                    thumbnailUrl = item.song.thumbnailUrl,
+                    modifier = Modifier,
+                    onClick = { onPick(item.song) },
+                )
+            }
         }
     }
 }
