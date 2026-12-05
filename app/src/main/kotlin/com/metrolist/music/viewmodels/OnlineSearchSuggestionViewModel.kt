@@ -25,6 +25,7 @@ import com.metrolist.music.constants.HideVideoSongsKey
 import com.metrolist.music.constants.PreferOfficialSongsKey
 import com.metrolist.music.db.MusicDatabase
 import com.metrolist.music.db.entities.SearchHistory
+import com.metrolist.music.models.toMediaMetadata
 import com.metrolist.music.utils.RECENT_SEARCH_CONTENTS_SHOWN
 import com.metrolist.music.utils.dataStore
 import com.metrolist.music.utils.get
@@ -48,7 +49,7 @@ class OnlineSearchSuggestionViewModel
     @Inject
     constructor(
         @ApplicationContext val context: Context,
-        database: MusicDatabase,
+        private val database: MusicDatabase,
     ) : ViewModel() {
         val query = MutableStateFlow("")
         private val _viewState = MutableStateFlow(SearchSuggestionViewState())
@@ -89,6 +90,10 @@ class OnlineSearchSuggestionViewModel
                                 val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
                                 val preferOfficialSongs = context.dataStore.get(PreferOfficialSongsKey, true)
 
+                                val ownSongs = ownSongs(query, hideExplicit).filterVideoSongs(hideVideoSongs)
+                                val knownIds =
+                                    runCatching { database.knownSongIds().toSet() }.getOrDefault(emptySet())
+
                                 val recommended =
                                     result
                                         ?.recommendedItems
@@ -103,6 +108,8 @@ class OnlineSearchSuggestionViewModel
                                 val moreRecommended =
                                     flow<List<YTItem>> {
                                         emit(emptyList())
+                                        // Not needed when the 3 places are already filled.
+                                        if ((ownSongs + recommended).distinctBy { it.id }.size >= MAX_RECOMMENDED) return@flow
                                         delay(MORE_RECOMMENDED_DELAY_MS)
                                         emit(
                                             moreRecommendedItems(query)
@@ -112,8 +119,10 @@ class OnlineSearchSuggestionViewModel
                                         )
                                     }
 
+                                // "Recommended" (shown first): up to 3 items. The user's own songs that match
+                                // what was typed come first, then YouTube's picks (own songs among them moved
+                                // up), then more matching results.
                                 // "Suggestions": up to 5 rows, past searches first, then YouTube's.
-                                // "Recommended": YouTube's picks first, then more matching results.
                                 combine(
                                     database
                                         .searchHistory(query)
@@ -130,7 +139,7 @@ class OnlineSearchSuggestionViewModel
                                                 }.orEmpty()
                                                 .take(MAX_SUGGESTIONS - history.size),
                                         items =
-                                            (recommended + more)
+                                            (ownSongs + (recommended + more).ownFirst(query, knownIds))
                                                 .distinctBy { it.id }
                                                 .take(MAX_RECOMMENDED),
                                     )
@@ -141,6 +150,39 @@ class OnlineSearchSuggestionViewModel
                         _viewState.value = it
                     }
             }
+        }
+
+        /**
+         * The user's own songs (library, liked, listened to) whose name and artist hold every typed
+         * word, library and liked songs first, then the most played.
+         */
+        private suspend fun ownSongs(
+            query: String,
+            hideExplicit: Boolean,
+        ): List<YTItem> =
+            runCatching {
+                val word =
+                    query
+                        .split(' ')
+                        .map { it.filter(Char::isLetterOrDigit) }
+                        .maxByOrNull { it.length }
+                        ?.takeIf { it.length >= 2 }
+                        ?: return@runCatching emptyList()
+                database
+                    .knownSongsMatching(word)
+                    .map { it.toMediaMetadata().toYTItem() }
+                    .filter { SearchRelevance.matchesAllWords(query, it) }
+                    .filterExplicit(hideExplicit)
+                    .take(MAX_RECOMMENDED)
+            }.getOrDefault(emptyList())
+
+        /** [this] with the user's own songs that match [query] moved to the front, order otherwise kept. */
+        private fun List<YTItem>.ownFirst(
+            query: String,
+            knownIds: Set<String>,
+        ): List<YTItem> {
+            val (own, rest) = partition { it.id in knownIds && SearchRelevance.coverage(query, it) >= 0.5 }
+            return own + rest
         }
 
         /** Search results that match [query], best first, without podcasts, episodes and profiles. */
@@ -218,7 +260,7 @@ class OnlineSearchSuggestionViewModel
     }
 
 private const val MAX_SUGGESTIONS = 5
-private const val MAX_RECOMMENDED = 30
+private const val MAX_RECOMMENDED = 3
 private const val MORE_RECOMMENDED_DELAY_MS = 350L
 
 data class SearchSuggestionViewState(

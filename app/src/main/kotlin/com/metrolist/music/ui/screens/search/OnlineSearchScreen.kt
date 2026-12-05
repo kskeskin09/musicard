@@ -239,7 +239,9 @@ fun OnlineSearchScreen(
                                                 )
                                             }
                                         )
-                                        onDismiss()
+                                        // Stay on this page: closing it here dropped what was typed and
+                                        // went back to the previous results.
+                                        keyboardController?.hide()
                                     }
                                 }
 
@@ -270,7 +272,7 @@ fun OnlineSearchScreen(
                                         playerConnection.playQueue(
                                             YouTubeQueue.radio(item.toMediaMetadata()),
                                         )
-                                        onDismiss()
+                                        keyboardController?.hide()
                                     }
                                 }
                             }
@@ -629,6 +631,20 @@ fun OnlineSearchScreen(
             }
         }
 
+        // "Recommended" comes before "Suggestions": up to 3 items, the user's own songs first.
+        if (viewState.items.isNotEmpty() && !viewState.isUrlQuery) {
+            item(key = "recommended_title") {
+                NavigationTitle(
+                    title = stringResource(R.string.search_recommended),
+                    modifier = Modifier.animateItem(),
+                )
+            }
+        }
+
+        items(viewState.items, key = { "item_${it.id}" }) { item ->
+            itemRow(item)
+        }
+
         if (query.isNotEmpty() && viewState.history.size + viewState.suggestions.size > 0) {
             item(key = "suggestions_title") {
                 NavigationTitle(
@@ -675,18 +691,6 @@ fun OnlineSearchScreen(
             )
         }
 
-        if (viewState.items.isNotEmpty() && !viewState.isUrlQuery) {
-            item(key = "recommended_title") {
-                NavigationTitle(
-                    title = stringResource(R.string.search_recommended),
-                    modifier = Modifier.animateItem(),
-                )
-            }
-        }
-
-        items(viewState.items, key = { "item_${it.id}" }) { item ->
-            itemRow(item)
-        }
     }
 }
 
