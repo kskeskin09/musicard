@@ -44,6 +44,7 @@ internal fun WrapBubbles(
     seed: Int,
     modifier: Modifier = Modifier,
     blobScale: Float = 1f,
+    loopMs: Int = 60_000,
 ) {
     val blobs =
         remember(seed) {
@@ -82,7 +83,7 @@ internal fun WrapBubbles(
     val time by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(60_000 + (seed % 4) * 6_000, easing = LinearEasing), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(loopMs + (seed % 4) * (loopMs / 10), easing = LinearEasing), RepeatMode.Restart),
         label = "wrap_bubbles_time",
     )
     val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S

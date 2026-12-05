@@ -369,7 +369,7 @@ private fun WrapBackground(
 ) {
     val target = cover ?: PageColors.getValue(page)
     val colors = target.mapIndexed { i, color -> animateColorAsState(color, tween(900), label = "wrap_bg_$i").value }
-    WrapBubbles(colors = colors, seed = page.ordinal)
+    WrapBubbles(colors = colors, seed = page.ordinal, loopMs = 120_000)
 }
 
 @Composable
