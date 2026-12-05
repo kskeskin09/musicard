@@ -7,100 +7,153 @@ package com.metrolist.music.ui.screens.wrapped
 
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
-import com.metrolist.innertube.YouTube
+import androidx.media3.exoplayer.ExoPlayer
 import com.metrolist.music.playback.MusicService
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Plays one song per Wrap card on the service's preview player: a short fade out of the old song,
- * then the new one fades in from its most replayed moment.
+ * Plays one song per Wrap card on two preview players that take turns. When the card changes,
+ * the old song fades out on one player while the new one fades in on the other at the same
+ * moment, so there is no gap. The next card's song is loaded ahead of time into the idle player,
+ * so moving forward starts the song right away.
  */
 class WrapAudio(
     private val service: MusicService,
     private val scope: CoroutineScope,
     private val repository: WrapRepository,
 ) {
-    private val player = service.wrapPreviewPlayer()
-    private var job: Job? = null
+    private val players: List<ExoPlayer> = listOf(service.wrapPreviewPlayer(0), service.wrapPreviewPlayer(1))
+    private val loaded = arrayOfNulls<String>(2)
+    private val fadeOuts = arrayOfNulls<Job>(2)
+    private var active = 0
+    private var playJob: Job? = null
+    private var preloadJob: Job? = null
+    private var pendingPreload: WrapSong? = null
     private var paused = false
 
     private val _current = MutableStateFlow<WrapSong?>(null)
     val current: StateFlow<WrapSong?> = _current
 
     init {
-        player.repeatMode = Player.REPEAT_MODE_ONE
+        players.forEach { it.repeatMode = Player.REPEAT_MODE_ONE }
     }
 
-    private fun startOf(song: WrapSong) = repository.startOf(song)
+    private suspend fun load(
+        slot: Int,
+        song: WrapSong,
+    ) {
+        if (loaded[slot] == song.id) return
+        val start = repository.startOf(song).await()
+        val player = players[slot]
+        player.volume = 0f
+        player.setMediaItem(
+            MediaItem
+                .Builder()
+                .setMediaId(song.id)
+                .setUri(song.id)
+                .setCustomCacheKey(song.id)
+                .build(),
+            start,
+        )
+        player.prepare()
+        loaded[slot] = song.id
+    }
+
+    /** Gets [song] ready in the idle player, for the card after this one. */
+    fun preload(song: WrapSong?) {
+        song ?: return
+        val idle = 1 - active
+        if (loaded[idle] == song.id || _current.value?.id == song.id) return
+        pendingPreload = song
+        if (fadeOuts[idle]?.isActive == true) return // loads once the old song has faded out
+        startPreload(idle)
+    }
+
+    private fun startPreload(slot: Int) {
+        val song = pendingPreload ?: return
+        pendingPreload = null
+        preloadJob?.cancel()
+        preloadJob = scope.launch { load(slot, song) }
+    }
 
     fun play(song: WrapSong?) {
-        if (song?.id == _current.value?.id && song != null) return
-        job?.cancel()
-        job =
+        if (song != null && song.id == _current.value?.id) return
+        playJob?.cancel()
+        val old = active
+        fadeOut(old)
+        _current.value = song
+        if (song == null) return
+        val target = 1 - old
+        fadeOuts[target]?.cancel()
+        if (loaded[target] != song.id) {
+            preloadJob?.cancel()
+            loaded[target] = null
+        }
+        active = target
+        playJob =
             scope.launch {
-                fadeTo(0f, FADE_OUT_MS)
-                _current.value = song
-                if (song == null) {
-                    player.pause()
-                    return@launch
-                }
-                val start = startOf(song).await()
-                player.setMediaItem(
-                    MediaItem
-                        .Builder()
-                        .setMediaId(song.id)
-                        .setUri(song.id)
-                        .setCustomCacheKey(song.id)
-                        .build(),
-                    start,
-                )
-                player.volume = 0f
-                player.prepare()
+                load(target, song)
                 if (paused) return@launch
+                val player = players[target]
+                player.volume = 0f
                 player.play()
-                fadeTo(1f, FADE_IN_MS)
+                fade(player, 1f, FADE_IN_MS)
+            }
+    }
+
+    private fun fadeOut(slot: Int) {
+        val player = players[slot]
+        if (!player.isPlaying) return
+        fadeOuts[slot]?.cancel()
+        fadeOuts[slot] =
+            scope.launch {
+                fade(player, 0f, FADE_OUT_MS)
+                player.pause()
+                // Reload next time, so a card that comes back starts its song at the right spot.
+                loaded[slot] = null
+                if (slot != active) startPreload(slot)
             }
     }
 
     fun pause() {
         paused = true
-        job?.cancel()
-        player.pause()
+        playJob?.cancel()
+        players.forEach { it.pause() }
     }
 
     fun resume() {
         paused = false
         if (_current.value == null) return
-        job?.cancel()
-        job =
+        val player = players[active]
+        playJob?.cancel()
+        playJob =
             scope.launch {
                 player.volume = 0f
                 player.play()
-                fadeTo(1f, FADE_IN_MS)
+                fade(player, 1f, FADE_IN_MS)
             }
     }
 
     fun release() {
-        job?.cancel()
+        playJob?.cancel()
+        preloadJob?.cancel()
+        fadeOuts.forEach { it?.cancel() }
         service.releaseWrapPreviewPlayer()
     }
 
-    private suspend fun fadeTo(
+    private suspend fun fade(
+        player: ExoPlayer,
         target: Float,
         durationMs: Long,
     ) {
         val from = player.volume
         if (from == target) return
-        val steps = 12
+        val steps = 10
         for (i in 1..steps) {
             player.volume = from + (target - from) * i / steps
             delay(durationMs / steps)
@@ -108,7 +161,7 @@ class WrapAudio(
     }
 
     private companion object {
-        const val FADE_OUT_MS = 300L
-        const val FADE_IN_MS = 700L
+        const val FADE_OUT_MS = 350L
+        const val FADE_IN_MS = 450L
     }
 }
