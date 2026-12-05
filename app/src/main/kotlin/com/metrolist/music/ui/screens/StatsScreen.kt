@@ -111,7 +111,7 @@ import com.metrolist.music.viewmodels.StatsViewModel
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
-private enum class StatsSection { SONGS, ARTISTS, GENRES, ALBUMS }
+private enum class StatsSection { SONGS, ARTISTS, ALBUMS, GENRES }
 
 private const val STATS_PREVIEW_COUNT = 5
 
@@ -371,17 +371,17 @@ fun StatsScreen(
                             }
                             artistRows(STATS_PREVIEW_COUNT)
                         }
-                        if (genres.isNotEmpty()) {
-                            item(key = "genres_title") {
-                                StatsSectionTitle(stringResource(R.string.stats_top_genres)) { expandedName = StatsSection.GENRES.name }
-                            }
-                            genreRows(STATS_PREVIEW_COUNT)
-                        }
                         if (albums.isNotEmpty()) {
                             item(key = "albums_title") {
                                 StatsSectionTitle(stringResource(R.string.stats_top_albums)) { expandedName = StatsSection.ALBUMS.name }
                             }
                             albumRows(STATS_PREVIEW_COUNT)
+                        }
+                        if (genres.isNotEmpty()) {
+                            item(key = "genres_title") {
+                                StatsSectionTitle(stringResource(R.string.stats_top_genres)) { expandedName = StatsSection.GENRES.name }
+                            }
+                            genreRows(STATS_PREVIEW_COUNT)
                         }
                         if (firstListen != null) {
                             item(key = "listening_footer") {
