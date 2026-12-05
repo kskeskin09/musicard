@@ -46,12 +46,11 @@ internal fun WrapBubbles(
     blobScale: Float = 1f,
 ) {
     val blobs =
-        remember(seed, colors) {
+        remember(seed) {
             val random = kotlin.random.Random(seed * 7919 + 13)
-            val palette = colors + colors.map { lerp(it, Color.White, 0.35f) }
             List(5) { i ->
                 Blob(
-                    color = palette[(i * 2 + seed) % palette.size],
+                    paletteIndex = i * 2 + seed,
                     x = 0.1f + random.nextFloat() * 0.8f,
                     y = 0.08f + random.nextFloat() * 0.84f,
                     radiusDp = 130f + random.nextFloat() * 120f,
@@ -64,6 +63,7 @@ internal fun WrapBubbles(
                 )
             }
         }
+    val palette = colors + colors.map { lerp(it, Color.White, 0.35f) }
     val bubbles =
         remember(seed) {
             val random = kotlin.random.Random(seed * 104729 + 7)
@@ -102,6 +102,7 @@ internal fun WrapBubbles(
             val turn = 2f * PI.toFloat()
             blobs.forEach { b ->
                 val radius = b.radiusDp * density * blobScale
+                val color = palette[b.paletteIndex % palette.size]
                 val center =
                     Offset(
                         (b.x + b.driftX * sin(turn * (time * b.cyclesX + b.phase))) * size.width,
@@ -110,9 +111,9 @@ internal fun WrapBubbles(
                 drawCircle(
                     brush =
                         Brush.radialGradient(
-                            0f to b.color.copy(alpha = b.alpha),
-                            0.55f to b.color.copy(alpha = b.alpha * 0.55f),
-                            1f to b.color.copy(alpha = 0f),
+                            0f to color.copy(alpha = b.alpha),
+                            0.55f to color.copy(alpha = b.alpha * 0.55f),
+                            1f to color.copy(alpha = 0f),
                             center = center,
                             radius = radius,
                         ),
@@ -152,7 +153,7 @@ internal fun WrapBubbles(
 }
 
 private class Blob(
-    val color: Color,
+    val paletteIndex: Int,
     val x: Float,
     val y: Float,
     val radiusDp: Float,

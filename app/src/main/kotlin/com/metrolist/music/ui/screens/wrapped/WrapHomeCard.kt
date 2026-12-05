@@ -78,9 +78,9 @@ fun WrapHomeCard(
                 Text(
                     text = year.toString(),
                     color = Color.White,
-                    fontWeight = FontWeight.Black,
-                    fontSize = 54.sp,
-                    lineHeight = 54.sp,
+                    fontFamily = WrapDisplayFont,
+                    fontSize = 50.sp,
+                    lineHeight = 56.sp,
                 )
                 Text(
                     text = stringResource(R.string.wrap_home_title, year),

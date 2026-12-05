@@ -5,8 +5,6 @@
 
 package com.metrolist.music.ui.screens.wrapped
 
-import android.content.Intent
-import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -66,7 +64,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -85,8 +82,6 @@ import com.metrolist.music.utils.rememberPreference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.io.FileOutputStream
 import java.text.NumberFormat
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -94,6 +89,14 @@ import java.time.Month
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
+import android.view.HapticFeedbackConstants
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.border
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.platform.LocalView
 
 private val PageColors =
     mapOf(
@@ -109,8 +112,6 @@ private val PageColors =
         WrapPage.LISTENER to listOf(0xFF141E30, 0xFF243B55, 0xFF6A3093),
         WrapPage.SUMMARY to listOf(0xFFFF5F6D, 0xFF7B2FF7, 0xFF11998E),
     ).mapValues { (_, list) -> list.map { Color(it) } }
-
-private val NoSong = kotlinx.coroutines.flow.MutableStateFlow<WrapSong?>(null)
 
 @Composable
 fun WrappedScreen(viewModel: WrapViewModel = hiltViewModel()) {
@@ -200,10 +201,25 @@ private fun WrapStory(
     val scope = rememberCoroutineScope()
     // A song picked by tapping on the top songs card replaces that card's song.
     val picked = remember { mutableStateMapOf<WrapPage, WrapSong>() }
-    val nowPlaying by (audio?.current ?: NoSong).collectAsState()
+    val context = LocalContext.current
+    val view = LocalView.current
+    // Each card's bubbles take their colours from the cover of the card's own song. A song the
+    // user taps later doesn't change them (Kerem asked for this).
+    val coverPalettes = remember { mutableStateMapOf<WrapPage, List<Color>>() }
+    val pageLayers = remember { mutableStateMapOf<Int, GraphicsLayer>() }
+
+    LaunchedEffect(ready) {
+        pages.forEach { page ->
+            val url = ready.songs[page]?.thumbnailUrl ?: return@forEach
+            launch { coverColors(context, url)?.let { coverPalettes[page] = it } }
+        }
+    }
 
     LaunchedEffect(pagerState, audio) {
+        var first = true
         snapshotFlow { pagerState.currentPage }.collect { index ->
+            if (!first) view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+            first = false
             val page = pages[index]
             audio?.play(picked[page] ?: ready.songs[page])
             pages.getOrNull(index + 1)?.let { next -> audio?.preload(ready.songs[next]) }
@@ -212,49 +228,61 @@ private fun WrapStory(
 
     VerticalPager(state = pagerState, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { index ->
         val page = pages[index]
-        Box(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .pointerInput(index) {
-                        detectTapGestures { offset ->
-                            scope.launch {
-                                if (offset.x < size.width / 3f) {
-                                    if (index > 0) pagerState.animateScrollToPage(index - 1)
-                                } else if (index < pages.lastIndex) {
-                                    pagerState.animateScrollToPage(index + 1)
-                                }
-                            }
-                        }
-                    },
+        val layer = rememberGraphicsLayer()
+        DisposableEffect(layer, index) {
+            pageLayers[index] = layer
+            onDispose { pageLayers.remove(index) }
+        }
+        CompositionLocalProvider(
+            LocalWrapActive provides (pagerState.currentPage == index),
+            LocalReveal provides remember(index) { RevealOrder() },
         ) {
-            WrapBackground(page)
-            Column(
+            Box(
                 modifier =
                     Modifier
                         .fillMaxSize()
-                        .windowInsetsPadding(WindowInsets.safeDrawing)
-                        .padding(horizontal = 22.dp),
+                        .drawWithContent {
+                            layer.record { this@drawWithContent.drawContent() }
+                            drawLayer(layer)
+                        }.pointerInput(index) {
+                            detectTapGestures { offset ->
+                                scope.launch {
+                                    if (offset.x < size.width / 3f) {
+                                        if (index > 0) pagerState.animateScrollToPage(index - 1)
+                                    } else if (index < pages.lastIndex) {
+                                        pagerState.animateScrollToPage(index + 1)
+                                    }
+                                }
+                            }
+                        },
             ) {
-                Spacer(Modifier.height(64.dp))
-                Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    PageContent(
-                        page = page,
-                        ready = ready,
-                        viewModel = viewModel,
-                        playingId = nowPlaying?.id,
-                        onStart = { scope.launch { pagerState.animateScrollToPage(1) } },
-                        onPickSong = { song ->
-                            picked[page] = song
-                            audio?.play(song)
-                        },
-                        onPlayTop = {
-                            audio?.pause()
-                            onClose()
-                        },
-                    )
+                WrapBackground(page, coverPalettes[page])
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .windowInsetsPadding(WindowInsets.safeDrawing)
+                            .padding(horizontal = 22.dp),
+                ) {
+                    Spacer(Modifier.height(64.dp))
+                    Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        PageContent(
+                            page = page,
+                            ready = ready,
+                            viewModel = viewModel,
+                            onStart = { scope.launch { pagerState.animateScrollToPage(1) } },
+                            onPickSong = { song ->
+                                picked[page] = song
+                                audio?.play(song)
+                            },
+                            onPlayTop = {
+                                audio?.pause()
+                                onClose()
+                            },
+                        )
+                    }
+                    Spacer(Modifier.height(16.dp))
                 }
-                Spacer(Modifier.height(16.dp))
             }
         }
     }
@@ -286,6 +314,19 @@ private fun WrapStory(
                 fontSize = 14.sp,
                 modifier = Modifier.weight(1f),
             )
+            val currentPage = pages[pagerState.currentPage]
+            if (currentPage != WrapPage.INTRO) {
+                IconButton(onClick = {
+                    pageLayers[pagerState.currentPage]?.let { layer ->
+                        scope.launch {
+                            val bitmap = layer.toImageBitmap().asAndroidBitmap()
+                            shareImage(context, bitmap, "musicard-wrap-${ready.stats.year}-${currentPage.name.lowercase()}.png")
+                        }
+                    }
+                }) {
+                    Icon(painterResource(R.drawable.share), contentDescription = stringResource(R.string.wrap_share), tint = Color.White)
+                }
+            }
             IconButton(onClick = onClose) {
                 Icon(painterResource(R.drawable.close), contentDescription = stringResource(R.string.close), tint = Color.White)
             }
@@ -294,8 +335,13 @@ private fun WrapStory(
 }
 
 @Composable
-private fun WrapBackground(page: WrapPage) {
-    WrapBubbles(colors = PageColors.getValue(page), seed = page.ordinal)
+private fun WrapBackground(
+    page: WrapPage,
+    cover: List<Color>? = null,
+) {
+    val target = cover ?: PageColors.getValue(page)
+    val colors = target.mapIndexed { i, color -> animateColorAsState(color, tween(900), label = "wrap_bg_$i").value }
+    WrapBubbles(colors = colors, seed = page.ordinal)
 }
 
 @Composable
@@ -311,6 +357,7 @@ private fun Cover(
         contentScale = ContentScale.Crop,
         modifier =
             modifier
+                .reveal()
                 .size(sizeDp.dp)
                 .clip(shape)
                 .background(Color.White.copy(alpha = 0.15f)),
@@ -319,7 +366,14 @@ private fun Cover(
 
 @Composable
 private fun Label(text: String) {
-    Text(text.uppercase(), color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Medium)
+    Text(
+        text.uppercase(),
+        color = Color.White.copy(alpha = 0.75f),
+        fontSize = 12.sp,
+        letterSpacing = 2.sp,
+        fontWeight = FontWeight.Medium,
+        modifier = Modifier.reveal(),
+    )
 }
 
 @Composable
@@ -327,7 +381,14 @@ private fun Title(
     text: String,
     size: Int = 26,
 ) {
-    Text(text, color = Color.White, fontWeight = FontWeight.Bold, fontSize = size.sp, lineHeight = (size * 1.15).sp)
+    Text(
+        text,
+        color = Color.White,
+        fontFamily = WrapDisplayFont,
+        fontSize = size.sp,
+        lineHeight = (size * 1.2).sp,
+        modifier = Modifier.reveal(),
+    )
 }
 
 @Composable
@@ -335,7 +396,7 @@ private fun Body(
     text: String,
     alpha: Float = 0.85f,
 ) {
-    Text(text, color = Color.White.copy(alpha = alpha), fontSize = 14.sp, lineHeight = 19.sp)
+    Text(text, color = Color.White.copy(alpha = alpha), fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.reveal())
 }
 
 @Composable
@@ -346,12 +407,14 @@ private fun Panel(
     Column(
         modifier =
             modifier
+                .reveal()
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(18.dp))
                 .background(Color.Black.copy(alpha = 0.25f))
                 .padding(12.dp),
-        content = content,
-    )
+    ) {
+        CompositionLocalProvider(LocalReveal provides null) { content() }
+    }
 }
 
 private fun formatNumber(value: Long): String = NumberFormat.getIntegerInstance().format(value)
@@ -375,22 +438,25 @@ private fun SongRow(
     subtitle: String,
     thumbnailUrl: String?,
     round: Boolean = false,
+    modifier: Modifier = Modifier.reveal(),
     onClick: (() -> Unit)? = null,
 ) {
     Row(
         modifier =
-            Modifier
+            modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
                 .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
                 .padding(vertical = 5.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        CompositionLocalProvider(LocalReveal provides null) {
         Text("$rank", color = Color.White.copy(alpha = 0.7f), fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.width(26.dp))
         Cover(thumbnailUrl, 46, if (round) CircleShape else RoundedCornerShape(10.dp))
         Column(modifier = Modifier.padding(start = 12.dp)) {
             Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(subtitle, color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         }
     }
 }
@@ -400,7 +466,6 @@ private fun ColumnScope.PageContent(
     page: WrapPage,
     ready: WrapUiState.Ready,
     viewModel: WrapViewModel,
-    playingId: String?,
     onStart: () -> Unit,
     onPickSong: (WrapSong) -> Unit,
     onPlayTop: () -> Unit,
@@ -409,7 +474,7 @@ private fun ColumnScope.PageContent(
     when (page) {
         WrapPage.INTRO -> IntroPage(stats, onStart)
         WrapPage.MINUTES -> MinutesPage(stats)
-        WrapPage.TOP_SONGS -> TopSongsPage(stats, playingId, onPickSong)
+        WrapPage.TOP_SONGS -> TopSongsPage(stats, onPickSong)
         WrapPage.GENRES -> GenresPage(stats)
         WrapPage.TOP_ARTIST -> TopArtistPage(stats)
         WrapPage.ALBUMS -> AlbumsPage(stats)
@@ -430,7 +495,7 @@ private fun ColumnScope.IntroPage(
     val firstName = accountName.trim().substringBefore(' ')
     Spacer(Modifier.height(40.dp))
     Box(
-        modifier = Modifier.size(76.dp).clip(RoundedCornerShape(22.dp)).background(Color.White.copy(alpha = 0.18f)),
+        modifier = Modifier.reveal().size(76.dp).clip(RoundedCornerShape(22.dp)).background(Color.White.copy(alpha = 0.18f)),
         contentAlignment = Alignment.Center,
     ) {
         Icon(painterResource(R.drawable.music_note), contentDescription = null, tint = Color.White, modifier = Modifier.size(40.dp))
@@ -440,9 +505,10 @@ private fun ColumnScope.IntroPage(
     Text(
         text = "Wrap\n${stats.year}",
         color = Color.White,
-        fontWeight = FontWeight.Black,
+        fontFamily = WrapDisplayFont,
         fontSize = 64.sp,
-        lineHeight = 64.sp,
+        lineHeight = 70.sp,
+        modifier = Modifier.reveal(),
     )
     Spacer(Modifier.height(22.dp))
     Title(
@@ -476,7 +542,15 @@ private fun MinutesPage(stats: WrapStats) {
     val hours = minutes / 60
     Spacer(Modifier.height(24.dp))
     Label(stringResource(R.string.wrap_minutes_label))
-    Text(formatNumber(minutes), color = Color.White, fontWeight = FontWeight.Black, fontSize = 68.sp, lineHeight = 70.sp)
+    Text(
+        formatNumber(countUp(minutes)),
+        color = Color.White,
+        fontFamily = WrapDisplayFont,
+        fontSize = 58.sp,
+        lineHeight = 66.sp,
+        maxLines = 1,
+        modifier = Modifier.reveal(),
+    )
     Title(stringResource(R.string.wrap_minutes_unit), 24)
     Spacer(Modifier.height(6.dp))
     Body(
@@ -509,31 +583,49 @@ private fun MinutesPage(stats: WrapStats) {
     }
 }
 
+/**
+ * The top 5 as a countdown: #5 to #2 come in one by one from the bottom, then #1 pops in with
+ * its big cover and a burst of confetti.
+ */
 @Composable
 private fun TopSongsPage(
     stats: WrapStats,
-    playingId: String?,
     onPick: (WrapSong) -> Unit,
 ) {
     val top = stats.topSongs.take(5)
     val first = top.firstOrNull() ?: return
-    Label(stringResource(R.string.wrap_top_songs_label))
-    Spacer(Modifier.height(12.dp))
-    Box(modifier = Modifier.clickable { onPick(first.song) }) {
-        Cover(first.song.thumbnailUrl, 150, RoundedCornerShape(18.dp))
-    }
-    Spacer(Modifier.height(10.dp))
-    Title(first.song.title, 24)
-    Body("${first.song.artistNames} · ${stringResource(R.string.wrap_plays_count, first.plays)} · ${durationText(first.ms)}")
-    Spacer(Modifier.height(8.dp))
-    top.drop(1).forEachIndexed { i, item ->
-        SongRow(
-            rank = i + 2,
-            title = item.song.title,
-            subtitle = "${item.song.artistNames} · ${stringResource(R.string.wrap_plays_count, item.plays)}",
-            thumbnailUrl = item.song.thumbnailUrl,
-            onClick = { onPick(item.song) },
+    val step = 380
+    val firstDelay = 300 + (top.size - 1) * step
+    CompositionLocalProvider(LocalReveal provides null) {
+        Text(
+            stringResource(R.string.wrap_top_songs_label).uppercase(),
+            color = Color.White.copy(alpha = 0.75f),
+            fontSize = 12.sp,
+            letterSpacing = 2.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.revealAt(delayMs = 100),
         )
+        Spacer(Modifier.height(12.dp))
+        Column(modifier = Modifier.revealAt(delayMs = firstDelay, fromScale = 0.6f)) {
+            Box(modifier = Modifier.confetti(delayMs = firstDelay + 150).clickable { onPick(first.song) }) {
+                Cover(first.song.thumbnailUrl, 150, RoundedCornerShape(18.dp))
+            }
+            Spacer(Modifier.height(10.dp))
+            Title(first.song.title, 24)
+            Body("${first.song.artistNames} · ${stringResource(R.string.wrap_plays_count, first.plays)} · ${durationText(first.ms)}")
+        }
+        Spacer(Modifier.height(8.dp))
+        top.drop(1).forEachIndexed { i, item ->
+            val rank = i + 2
+            SongRow(
+                rank = rank,
+                title = item.song.title,
+                subtitle = "${item.song.artistNames} · ${stringResource(R.string.wrap_plays_count, item.plays)}",
+                thumbnailUrl = item.song.thumbnailUrl,
+                modifier = Modifier.revealAt(delayMs = 300 + (top.size - rank) * step),
+                onClick = { onPick(item.song) },
+            )
+        }
     }
 }
 
@@ -722,7 +814,12 @@ private fun MonthsPage(stats: WrapStats) {
     )
     Spacer(Modifier.height(12.dp))
     Panel {
-        Text(stringResource(R.string.wrap_streak_days, stats.longestStreak.days), color = Color.White, fontWeight = FontWeight.Black, fontSize = 38.sp)
+        Text(
+            stringResource(R.string.wrap_streak_days, countUp(stats.longestStreak.days.toLong(), delayMs = 500).toInt()),
+            color = Color.White,
+            fontFamily = WrapDisplayFont,
+            fontSize = 34.sp,
+        )
         Body(stringResource(R.string.wrap_streak_text))
     }
     if (stats.seasonSongs.isNotEmpty()) {
@@ -762,7 +859,15 @@ private fun MonthsPage(stats: WrapStats) {
 @Composable
 private fun DiscoveriesPage(stats: WrapStats) {
     Label(stringResource(R.string.wrap_discoveries_label))
-    Text(formatNumber(stats.newSongs.toLong()), color = Color.White, fontWeight = FontWeight.Black, fontSize = 64.sp, lineHeight = 66.sp)
+    Text(
+        formatNumber(countUp(stats.newSongs.toLong())),
+        color = Color.White,
+        fontFamily = WrapDisplayFont,
+        fontSize = 58.sp,
+        lineHeight = 66.sp,
+        maxLines = 1,
+        modifier = Modifier.reveal(),
+    )
     Title(stringResource(R.string.wrap_new_songs_text), 22)
     Body(stringResource(R.string.wrap_new_artists, stats.newArtists))
     stats.newSongsRanked.firstOrNull()?.let { discovery ->
@@ -793,7 +898,13 @@ private fun DiscoveriesPage(stats: WrapStats) {
     }
     if (stats.likedCount > 0) {
         Spacer(Modifier.height(10.dp))
-        Panel { Body("❤️ " + stringResource(R.string.wrap_liked, stats.likedCount)) }
+        Panel {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(painterResource(R.drawable.favorite), contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(10.dp))
+                Body(stringResource(R.string.wrap_liked, stats.likedCount))
+            }
+        }
     }
 }
 
@@ -808,6 +919,25 @@ private fun InfoSong(
             Text(song.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(subtitle, color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+    }
+}
+
+@Composable
+private fun TraitBadge(
+    trait: ListenerTrait,
+    sizeDp: Int,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier =
+            modifier
+                .size(sizeDp.dp)
+                .clip(CircleShape)
+                .background(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.32f), Color.White.copy(alpha = 0.1f))))
+                .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(painterResource(traitIcon(trait)), contentDescription = null, tint = Color.White, modifier = Modifier.size((sizeDp * 0.5f).dp))
     }
 }
 
@@ -883,21 +1013,29 @@ private fun ListenerPage(stats: WrapStats) {
     Spacer(Modifier.height(24.dp))
     Label(stringResource(R.string.wrap_listener_label))
     Spacer(Modifier.height(18.dp))
-    Text(
-        if (profile.combined && profile.secondary != null) profile.primary.trait.emoji + profile.secondary.trait.emoji else profile.primary.trait.emoji,
-        fontSize = 64.sp,
-    )
+    val badges = if (profile.combined && profile.secondary != null) listOf(profile.primary.trait, profile.secondary.trait) else listOf(profile.primary.trait)
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        badges.forEachIndexed { i, trait ->
+            TraitBadge(trait, 84, Modifier.revealAt(delayMs = 200 + i * 180, fromScale = 0.5f))
+        }
+    }
     Spacer(Modifier.height(10.dp))
-    Text(listenerTitle(profile), color = Color.White, fontWeight = FontWeight.Black, fontSize = 42.sp, lineHeight = 46.sp)
+    Text(
+        listenerTitle(profile),
+        color = Color.White,
+        fontFamily = WrapDisplayFont,
+        fontSize = 36.sp,
+        lineHeight = 42.sp,
+        modifier = Modifier.revealAt(delayMs = 650, fromScale = 0.85f),
+    )
     Spacer(Modifier.height(14.dp))
     listOfNotNull(profile.primary, profile.secondary).forEach { result ->
         Panel(Modifier.padding(bottom = 8.dp)) {
-            Text(
-                "${result.trait.emoji} ${stringResource(traitName(result.trait))}",
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                fontSize = 15.sp,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(painterResource(traitIcon(result.trait)), contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(traitName(result.trait)), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            }
             Body(ruleText(result))
         }
     }
@@ -957,12 +1095,11 @@ private fun ColumnScope.SummaryPage(
             Cover(stats.topSongs.firstOrNull()?.song?.thumbnailUrl, 76, RoundedCornerShape(14.dp))
             Column(modifier = Modifier.padding(start = 12.dp)) {
                 Body(stringResource(R.string.wrap_summary_type), alpha = 0.7f)
-                Text(
-                    "${stats.listener.primary.trait.emoji} ${listenerTitle(stats.listener)}",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 19.sp,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(painterResource(traitIcon(stats.listener.primary.trait)), contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(listenerTitle(stats.listener), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                }
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -993,7 +1130,9 @@ private fun ColumnScope.SummaryPage(
                     .requiredSize(360.dp, 640.dp)
                     .drawWithContent { layer.record { this@drawWithContent.drawContent() } },
         ) {
-            StoryImage(stats)
+            CompositionLocalProvider(LocalReveal provides null, LocalWrapActive provides true) {
+                StoryImage(stats)
+            }
         }
     }
     Spacer(Modifier.height(12.dp))
@@ -1010,7 +1149,7 @@ private fun ColumnScope.SummaryPage(
             modifier = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)).background(Brush.linearGradient(colors)),
             contentAlignment = Alignment.Center,
         ) {
-            Text("TOP\n100", color = Color.White, fontWeight = FontWeight.Black, fontSize = 12.sp, lineHeight = 13.sp, textAlign = TextAlign.Center)
+            Text("TOP\n100", color = Color.White, fontFamily = WrapDisplayFont, fontSize = 12.sp, lineHeight = 13.sp, textAlign = TextAlign.Center)
         }
         Column(modifier = Modifier.padding(start = 12.dp)) {
             Text(playlistName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
@@ -1059,21 +1198,7 @@ private fun ColumnScope.SummaryPage(
                 .background(Color.White)
                 .clickable {
                     scope.launch {
-                        val bitmap = layer.toImageBitmap().asAndroidBitmap()
-                        val uri =
-                            withContext(Dispatchers.IO) {
-                                val dir = File(context.cacheDir, "images").apply { mkdirs() }
-                                val file = File(dir, "musicard-wrap-${stats.year}.png")
-                                FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                                FileProvider.getUriForFile(context, "${context.packageName}.FileProvider", file)
-                            }
-                        val intent =
-                            Intent(Intent.ACTION_SEND).apply {
-                                type = "image/png"
-                                putExtra(Intent.EXTRA_STREAM, uri)
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            }
-                        context.startActivity(Intent.createChooser(intent, null))
+                        shareImage(context, layer.toImageBitmap().asAndroidBitmap(), "musicard-wrap-${stats.year}.png")
                     }
                 }.padding(14.dp),
         contentAlignment = Alignment.Center,
@@ -1136,19 +1261,17 @@ private fun StoryImage(stats: WrapStats) {
         }
         Column(modifier = Modifier.fillMaxSize().padding(horizontal = 26.dp, vertical = 34.dp)) {
             Label("Musicard")
-            Text(stringResource(R.string.wrap_title, stats.year), color = Color.White, fontWeight = FontWeight.Black, fontSize = 40.sp)
+            Text(stringResource(R.string.wrap_title, stats.year), color = Color.White, fontFamily = WrapDisplayFont, fontSize = 40.sp)
             Spacer(Modifier.height(18.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Cover(stats.topSongs.firstOrNull()?.song?.thumbnailUrl, 104, RoundedCornerShape(18.dp))
                 Column(modifier = Modifier.padding(start = 14.dp)) {
                     Body(stringResource(R.string.wrap_summary_type), alpha = 0.75f)
-                    Text(
-                        "${stats.listener.primary.trait.emoji} ${listenerTitle(stats.listener)}",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 22.sp,
-                        lineHeight = 26.sp,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(painterResource(traitIcon(stats.listener.primary.trait)), contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(listenerTitle(stats.listener), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 26.sp)
+                    }
                 }
             }
             Spacer(Modifier.height(16.dp))
