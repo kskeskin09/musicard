@@ -94,7 +94,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.platform.LocalView
 
@@ -206,7 +205,6 @@ private fun WrapStory(
     // Each card's bubbles take their colours from the cover of the card's own song. A song the
     // user taps later doesn't change them (Kerem asked for this).
     val coverPalettes = remember { mutableStateMapOf<WrapPage, List<Color>>() }
-    val pageLayers = remember { mutableStateMapOf<Int, GraphicsLayer>() }
 
     LaunchedEffect(ready) {
         pages.forEach { page ->
@@ -229,59 +227,86 @@ private fun WrapStory(
     VerticalPager(state = pagerState, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { index ->
         val page = pages[index]
         val layer = rememberGraphicsLayer()
-        DisposableEffect(layer, index) {
-            pageLayers[index] = layer
-            onDispose { pageLayers.remove(index) }
-        }
         CompositionLocalProvider(
             LocalWrapActive provides (pagerState.currentPage == index),
             LocalReveal provides remember(index) { RevealOrder() },
         ) {
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .drawWithContent {
-                            layer.record { this@drawWithContent.drawContent() }
-                            drawLayer(layer)
-                        }.pointerInput(index) {
-                            detectTapGestures { offset ->
-                                scope.launch {
-                                    if (offset.x < size.width / 3f) {
-                                        if (index > 0) pagerState.animateScrollToPage(index - 1)
-                                    } else if (index < pages.lastIndex) {
-                                        pagerState.animateScrollToPage(index + 1)
-                                    }
-                                }
-                            }
-                        },
-            ) {
-                WrapBackground(page, coverPalettes[page])
-                Column(
+            Box(Modifier.fillMaxSize()) {
+                Box(
                     modifier =
                         Modifier
                             .fillMaxSize()
-                            .windowInsetsPadding(WindowInsets.safeDrawing)
-                            .padding(horizontal = 22.dp),
+                            .drawWithContent {
+                                layer.record { this@drawWithContent.drawContent() }
+                                drawLayer(layer)
+                            }.pointerInput(index) {
+                                detectTapGestures { offset ->
+                                    scope.launch {
+                                        if (offset.x < size.width / 3f) {
+                                            if (index > 0) pagerState.animateScrollToPage(index - 1)
+                                        } else if (index < pages.lastIndex) {
+                                            pagerState.animateScrollToPage(index + 1)
+                                        }
+                                    }
+                                }
+                            },
                 ) {
-                    Spacer(Modifier.height(64.dp))
-                    Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        PageContent(
-                            page = page,
-                            ready = ready,
-                            viewModel = viewModel,
-                            onStart = { scope.launch { pagerState.animateScrollToPage(1) } },
-                            onPickSong = { song ->
-                                picked[page] = song
-                                audio?.play(song)
-                            },
-                            onPlayTop = {
-                                audio?.pause()
-                                onClose()
-                            },
+                    WrapBackground(page, coverPalettes[page])
+                    Column(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .windowInsetsPadding(WindowInsets.safeDrawing)
+                                .padding(horizontal = 22.dp),
+                    ) {
+                        Spacer(Modifier.height(64.dp))
+                        Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            PageContent(
+                                page = page,
+                                ready = ready,
+                                viewModel = viewModel,
+                                onStart = { scope.launch { pagerState.animateScrollToPage(1) } },
+                                onPickSong = { song ->
+                                    picked[page] = song
+                                    audio?.play(song)
+                                },
+                                onPlayTop = {
+                                    audio?.pause()
+                                    onClose()
+                                },
+                            )
+                        }
+                        // Room for the share button below every card but the summary.
+                        Spacer(Modifier.height(if (page == WrapPage.SUMMARY) 16.dp else 64.dp))
+                    }
+                }
+                if (page != WrapPage.SUMMARY) {
+                    // Sits outside the recorded layer, so it isn't part of the shared picture.
+                    Box(
+                        modifier =
+                            Modifier
+                                .align(Alignment.BottomStart)
+                                .windowInsetsPadding(WindowInsets.safeDrawing)
+                                .padding(start = 18.dp, bottom = 14.dp)
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.2f))
+                                .border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape)
+                                .clickable {
+                                    scope.launch {
+                                        val bitmap = layer.toImageBitmap().asAndroidBitmap()
+                                        shareImage(context, bitmap, "musicard-wrap-${ready.stats.year}-${page.name.lowercase()}.png")
+                                    }
+                                },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.share),
+                            contentDescription = stringResource(R.string.wrap_share),
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
-                    Spacer(Modifier.height(16.dp))
                 }
             }
         }
@@ -314,19 +339,6 @@ private fun WrapStory(
                 fontSize = 14.sp,
                 modifier = Modifier.weight(1f),
             )
-            val currentPage = pages[pagerState.currentPage]
-            if (currentPage != WrapPage.INTRO) {
-                IconButton(onClick = {
-                    pageLayers[pagerState.currentPage]?.let { layer ->
-                        scope.launch {
-                            val bitmap = layer.toImageBitmap().asAndroidBitmap()
-                            shareImage(context, bitmap, "musicard-wrap-${ready.stats.year}-${currentPage.name.lowercase()}.png")
-                        }
-                    }
-                }) {
-                    Icon(painterResource(R.drawable.share), contentDescription = stringResource(R.string.wrap_share), tint = Color.White)
-                }
-            }
             IconButton(onClick = onClose) {
                 Icon(painterResource(R.drawable.close), contentDescription = stringResource(R.string.close), tint = Color.White)
             }
