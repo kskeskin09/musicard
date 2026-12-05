@@ -37,6 +37,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -117,12 +120,26 @@ fun OnlineSearchScreen(
 
     // Hide the keyboard only when the user drags the list. Watching the scroll offset also fired
     // when new suggestions arrived and moved the rows, closing the keyboard mid-typing.
+    // Set when the user drags the list; cleared when the text changes.
+    var userScrolled by remember { mutableStateOf(false) }
     LaunchedEffect(lazyListState) {
         lazyListState.interactionSource.interactions.collect { interaction ->
             if (interaction is androidx.compose.foundation.interaction.DragInteraction.Start) {
+                userScrolled = true
                 keyboardController?.hide()
             }
         }
+    }
+    LaunchedEffect(query) { userScrolled = false }
+
+    // New rows (such as "Recommended") arrive above the ones already shown, and the list keeps the
+    // old first row in view, so it looked slightly scrolled with the header cut off. Stay at the
+    // very top until the user scrolls.
+    LaunchedEffect(lazyListState) {
+        snapshotFlow { lazyListState.firstVisibleItemIndex > 0 || lazyListState.firstVisibleItemScrollOffset > 0 }
+            .collect { moved ->
+                if (moved && !userScrolled && !lazyListState.isScrollInProgress) lazyListState.scrollToItem(0)
+            }
     }
 
     LaunchedEffect(query) {

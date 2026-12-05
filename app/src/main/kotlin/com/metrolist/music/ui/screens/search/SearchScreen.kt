@@ -72,6 +72,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -116,6 +117,7 @@ fun SearchScreen(
     val lazyListState = com.metrolist.music.ui.utils.TabStates.list("search/list")
     var searchActive by com.metrolist.music.ui.utils.TabStates.value("search/active", false)
     var isHandlingScrollToTop by remember { mutableStateOf(false) }
+    var query by com.metrolist.music.ui.utils.TabStates.value("search/query", TextFieldValue())
 
     val scrollToTopCount by savedStateHandle.getStateFlow("scrollToTopCount", 0).collectAsStateWithLifecycle(initialValue = 0)
 
@@ -131,6 +133,14 @@ fun SearchScreen(
                 // Tapping the tab again goes back to the top, and from the top opens the search.
                 if (!searchActive && lazyListState.firstVisibleItemIndex > 0) {
                     lazyListState.animateScrollToItem(0)
+                } else if (searchActive) {
+                    // Already open (for example the keyboard was hidden): setting it again changes
+                    // nothing, so focus the box here, cursor at the end, and open the keyboard.
+                    query = query.copy(selection = TextRange(query.text.length))
+                    runCatching {
+                        focusRequester.requestFocus()
+                        keyboardController?.show()
+                    }
                 } else {
                     searchActive = true
                 }
@@ -141,7 +151,6 @@ fun SearchScreen(
         }
     }
 
-    var query by com.metrolist.music.ui.utils.TabStates.value("search/query", TextFieldValue())
     val pauseSearchHistory by rememberPreference(PauseSearchHistoryKey, defaultValue = false)
 
     fun handleSearch(searchQuery: String) {
