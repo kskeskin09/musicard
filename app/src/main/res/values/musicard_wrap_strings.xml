@@ -60,7 +60,7 @@
     <string name="wrap_summary_songs">Songs</string>
     <string name="wrap_summary_artists">Artists</string>
     <string name="wrap_playlist_name">My %1$s Top 100</string>
-    <string name="wrap_playlist_meta">%1$d songs · most played first</string>
+    <string name="wrap_playlist_meta">%1$d songs</string>
     <string name="wrap_playlist_save">Save playlist</string>
     <string name="wrap_playlist_saving">Saving…</string>
     <string name="wrap_playlist_saved">Saved to your library</string>

@@ -59,7 +59,7 @@
     <string name="wrap_summary_songs">Şarkılar</string>
     <string name="wrap_summary_artists">Sanatçılar</string>
     <string name="wrap_playlist_name">%1$s En Çok Dinlediklerim</string>
-    <string name="wrap_playlist_meta">%1$d şarkı · en çok dinlenen en üstte</string>
+    <string name="wrap_playlist_meta">%1$d şarkı</string>
     <string name="wrap_playlist_save">Listeyi kaydet</string>
     <string name="wrap_playlist_saving">Kaydediliyor…</string>
     <string name="wrap_playlist_saved">Kütüphanene kaydedildi</string>
