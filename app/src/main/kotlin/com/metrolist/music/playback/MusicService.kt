@@ -4400,17 +4400,18 @@ class MusicService :
         }
     }
 
-    private var wrapPreviewPlayer: ExoPlayer? = null
+    private val wrapPreviewPlayers = arrayOfNulls<ExoPlayer>(2)
 
     /**
-     * A second, quiet player for the year-end Wrap cards. It loads songs the same way as the main
-     * player (cache, downloads, stream resolving), but plays are not recorded in the history and
-     * it does not take audio focus or touch the queue.
+     * Two quiet players for the year-end Wrap cards, which take turns so one song can fade out
+     * while the next fades in. They load songs the same way as the main player (cache, downloads,
+     * stream resolving), but plays are not recorded in the history, and they do not take audio
+     * focus or touch the queue.
      */
-    fun wrapPreviewPlayer(): ExoPlayer =
-        wrapPreviewPlayer ?: ExoPlayer
+    fun wrapPreviewPlayer(slot: Int): ExoPlayer =
+        wrapPreviewPlayers[slot] ?: ExoPlayer
             .Builder(this)
-            .setMediaSourceFactory(createMediaSourceFactory(VolumeNormalizationAudioProcessor()) { wrapPreviewPlayer })
+            .setMediaSourceFactory(createMediaSourceFactory(VolumeNormalizationAudioProcessor()) { wrapPreviewPlayers[slot] })
             .setAudioAttributes(
                 AudioAttributes
                     .Builder()
@@ -4419,11 +4420,13 @@ class MusicService :
                     .build(),
                 false,
             ).build()
-            .also { wrapPreviewPlayer = it }
+            .also { wrapPreviewPlayers[slot] = it }
 
     fun releaseWrapPreviewPlayer() {
-        wrapPreviewPlayer?.release()
-        wrapPreviewPlayer = null
+        wrapPreviewPlayers.forEachIndexed { i, player ->
+            player?.release()
+            wrapPreviewPlayers[i] = null
+        }
     }
 
     private fun createDataSourceFactory(

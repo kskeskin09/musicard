@@ -215,6 +215,7 @@ private fun WrapStory(
         snapshotFlow { pagerState.currentPage }.collect { index ->
             val page = pages[index]
             audio?.play(picked[page] ?: ready.songs[page])
+            pages.getOrNull(index + 1)?.let { next -> audio?.preload(ready.songs[next]) }
         }
     }
 
@@ -427,7 +428,6 @@ private fun SongRow(
     subtitle: String,
     thumbnailUrl: String?,
     round: Boolean = false,
-    highlighted: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) {
     Row(
@@ -435,7 +435,6 @@ private fun SongRow(
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .background(if (highlighted) Color.White.copy(alpha = 0.16f) else Color.Transparent)
                 .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
                 .padding(vertical = 5.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -586,7 +585,6 @@ private fun TopSongsPage(
             title = item.song.title,
             subtitle = "${item.song.artistNames} · ${stringResource(R.string.wrap_plays_count, item.plays)}",
             thumbnailUrl = item.song.thumbnailUrl,
-            highlighted = playingId == item.song.id,
             onClick = { onPick(item.song) },
         )
     }
