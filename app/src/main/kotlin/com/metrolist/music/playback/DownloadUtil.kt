@@ -13,6 +13,7 @@ import androidx.datastore.preferences.core.edit
 import com.metrolist.music.constants.AutoDownloadLibraryKey
 import com.metrolist.music.constants.AutoDownloadWifiOnlyKey
 import com.metrolist.music.constants.AutoDownloadedSongIdsKey
+import com.metrolist.music.constants.WrapDownloadedSongIdsKey
 import com.metrolist.music.utils.BatteryOptimizationFollowSystemKey
 import com.metrolist.music.utils.BatteryOptimizationKey
 import com.metrolist.music.utils.BatteryOptimizationThresholdKey
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import androidx.core.content.getSystemService
 import androidx.core.net.toUri
@@ -360,19 +362,27 @@ constructor(
      * [automatic] downloads come from "Automatically download library". They are remembered in
      * [AutoDownloadedSongIdsKey] so the Downloaded list only shows what the download button saved.
      */
-    private fun download(mediaMetadata: MediaMetadata, automatic: Boolean) {
+    private fun download(mediaMetadata: MediaMetadata, automatic: Boolean, forWrap: Boolean = false) {
         scope.launch {
             try {
-                prepareDownload(mediaMetadata, automatic)
+                prepareDownload(mediaMetadata, automatic, forWrap)
             } finally {
                 if (automatic) autoPreparing.remove(mediaMetadata.id)
             }
         }
     }
 
-    private suspend fun prepareDownload(mediaMetadata: MediaMetadata, automatic: Boolean) {
-            if (!automatic) markAutomaticDownloads(remove = setOf(mediaMetadata.id))
+    private suspend fun prepareDownload(mediaMetadata: MediaMetadata, automatic: Boolean, forWrap: Boolean = false) {
+            if (!automatic && !forWrap) {
+                markAutomaticDownloads(remove = setOf(mediaMetadata.id))
+                markWrapDownloads(remove = setOf(mediaMetadata.id))
+            }
             downloadPreparations.withPermit {
+                if (forWrap) {
+                    // Already downloaded (or on its way) for another reason: leave it as it is.
+                    if (downloadManager.downloadIndex.getDownload(mediaMetadata.id) != null) return@withPermit
+                    markWrapDownloads(add = setOf(mediaMetadata.id))
+                }
                 if (automatic && downloads.value[mediaMetadata.id] != null) return@withPermit
                 if (!shouldPrepareDownload(downloads.value[mediaMetadata.id]?.state)) return@withPermit
 
@@ -441,6 +451,40 @@ constructor(
                 }
             }
         }
+
+    /** Downloads the Wrap card songs that are not downloaded yet, so Wrap plays them offline. */
+    fun downloadForWrap(songIds: Collection<String>) {
+        scope.launch {
+            songIds.forEach { id ->
+                if (downloads.value[id] != null) return@forEach
+                database.getSongByIdBlocking(id)?.let { download(it.toMediaMetadata(), automatic = false, forWrap = true) }
+            }
+        }
+    }
+
+    /** Removes what [downloadForWrap] downloaded, unless the user has downloaded the song since. */
+    fun removeWrapDownloads() {
+        scope.launch {
+            val ids = context.dataStore.data.first()[WrapDownloadedSongIdsKey].orEmpty()
+            if (ids.isEmpty()) return@launch
+            ids.forEach { id -> DownloadService.sendRemoveDownload(context, ExoDownloadService::class.java, id, false) }
+            markWrapDownloads(remove = ids)
+        }
+    }
+
+    private suspend fun markWrapDownloads(
+        add: Set<String> = emptySet(),
+        remove: Set<String> = emptySet(),
+    ) {
+        if (add.isEmpty() && remove.isEmpty()) return
+        runCatching {
+            context.dataStore.edit { prefs ->
+                val current = prefs[WrapDownloadedSongIdsKey].orEmpty()
+                val updated = (current - remove) + add
+                if (updated != current) prefs[WrapDownloadedSongIdsKey] = updated
+            }
+        }.onFailure { Timber.tag(TAG).w(it, "Failed to update Wrap download list") }
+    }
 
     fun download(songId: String) {
         scope.launch {

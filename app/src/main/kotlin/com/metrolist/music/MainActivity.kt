@@ -287,6 +287,9 @@ class MainActivity : FragmentActivity() {
     lateinit var syncUtils: SyncUtils
 
     @Inject
+    lateinit var wrapRepository: com.metrolist.music.ui.screens.wrapped.WrapRepository
+
+    @Inject
     lateinit var listenTogetherManager: com.metrolist.music.listentogether.ListenTogetherManager
 
     private lateinit var navController: NavHostController
@@ -433,6 +436,9 @@ class MainActivity : FragmentActivity() {
 
         // Initialize Listen Together manager
         listenTogetherManager.initialize()
+
+        // Wrap gets ready in the background while it is on, and cleans up after itself when it ends.
+        wrapRepository.onAppStart()
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             val locale =

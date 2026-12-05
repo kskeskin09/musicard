@@ -205,6 +205,9 @@ val AutoDownloadWifiOnlyKey = booleanPreferencesKey("autoDownloadWifiOnly")
 // Songs downloaded by "Automatically download library" rather than the download button.
 // They show in the Library list but not in Downloaded.
 val AutoDownloadedSongIdsKey = stringSetPreferencesKey("autoDownloadedSongIds")
+// Songs downloaded only so the year-end Wrap cards play offline. Hidden from Downloaded and
+// removed again once Wrap is over.
+val WrapDownloadedSongIdsKey = stringSetPreferencesKey("wrapDownloadedSongIds")
 val SimilarContent = booleanPreferencesKey("similarContent")
 val AutoSkipNextOnErrorKey = booleanPreferencesKey("autoSkipNextOnError")
 val AutoplayKey = booleanPreferencesKey("autoplay")

@@ -10,6 +10,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.metrolist.music.constants.AutoDownloadedSongIdsKey
+import com.metrolist.music.constants.WrapDownloadedSongIdsKey
 import com.metrolist.music.constants.HideExplicitKey
 import com.metrolist.music.constants.HideVideoSongsKey
 import com.metrolist.music.constants.SongSortDescendingKey
@@ -52,7 +53,7 @@ constructor(
 
     private val automaticDownloads =
         context.dataStore.data
-            .map { it[AutoDownloadedSongIdsKey].orEmpty() }
+            .map { it[AutoDownloadedSongIdsKey].orEmpty() + it[WrapDownloadedSongIdsKey].orEmpty() }
             .distinctUntilChanged()
 
     @OptIn(ExperimentalCoroutinesApi::class)

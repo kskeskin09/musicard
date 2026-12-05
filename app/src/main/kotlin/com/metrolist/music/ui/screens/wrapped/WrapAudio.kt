@@ -27,10 +27,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 class WrapAudio(
     private val service: MusicService,
     private val scope: CoroutineScope,
+    private val repository: WrapRepository,
 ) {
     private val player = service.wrapPreviewPlayer()
     private var job: Job? = null
-    private val starts = HashMap<String, Deferred<Long>>()
     private var paused = false
 
     private val _current = MutableStateFlow<WrapSong?>(null)
@@ -40,26 +40,7 @@ class WrapAudio(
         player.repeatMode = Player.REPEAT_MODE_ONE
     }
 
-    /** Looks up the start points ahead of time, so a card's song begins without waiting. */
-    fun prefetch(songs: Collection<WrapSong>) {
-        songs.forEach { startOf(it) }
-    }
-
-    private fun startOf(song: WrapSong): Deferred<Long> =
-        starts.getOrPut(song.id) {
-            scope.async(Dispatchers.IO) {
-                val replayed =
-                    withTimeoutOrNull(4_000) { YouTube.mostReplayedStartMs(song.id).getOrNull() }
-                val durationMs = song.durationSec * 1000L
-                when {
-                    // Begin a couple of seconds before the peak, so the loud part arrives with the fade in.
-                    replayed != null && (durationMs <= 0 || replayed < durationMs - 10_000) ->
-                        (replayed - 2_000).coerceAtLeast(0)
-                    durationMs > 60_000 -> durationMs * 35 / 100
-                    else -> 0L
-                }
-            }
-        }
+    private fun startOf(song: WrapSong) = repository.startOf(song)
 
     fun play(song: WrapSong?) {
         if (song?.id == _current.value?.id && song != null) return
