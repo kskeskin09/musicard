@@ -140,7 +140,6 @@ import com.metrolist.music.constants.EnableLastFMScrobblingKey
 import com.metrolist.music.constants.EnableSongCacheKey
 import com.metrolist.music.constants.HideExplicitKey
 import com.metrolist.music.constants.HideVideoSongsKey
-import com.metrolist.music.constants.HistoryDuration
 import com.metrolist.music.constants.LastFMUseNowPlaying
 import com.metrolist.music.constants.MediaSessionConstants
 import com.metrolist.music.constants.NotificationButton
@@ -284,6 +283,9 @@ class MusicService :
 
     @Inject
     lateinit var lyricsHelper: LyricsHelper
+
+    @Inject
+    lateinit var songGenreTagger: com.metrolist.music.genre.SongGenreTagger
 
     @Inject
     lateinit var syncUtils: SyncUtils
@@ -537,7 +539,6 @@ class MusicService :
     private var silenceSkipJob: Job? = null
 
     private var historyPaused = true
-    private var historyDurationMs = 30_000L
 
     // Cached preferences to avoid runBlocking DataStore reads in hot paths
     @Volatile
@@ -670,13 +671,13 @@ class MusicService :
         // This consolidates ~15 main-thread-blocking DataStore reads into 1.
         startupPrefs = runBlocking(Dispatchers.IO) { dataStore.data.first() }
         historyPaused = startupPrefs!![PauseListenHistoryKey] ?: false
-        historyDurationMs = ((startupPrefs!![HistoryDuration] ?: 30f) * 1000).toLong()
         notificationButtons = NotificationButtons.parse(startupPrefs!![NotificationButtonsKey])
 
         // 3. Connect the processor to the service
         // handled in createExoPlayer
 
         seedLoudnessCacheFromPrefs()
+        songGenreTagger.start()
 
         val defaultMediaNotificationProvider =
             DefaultMediaNotificationProvider(
@@ -1052,11 +1053,10 @@ class MusicService :
             }
 
         dataStore.data
-            .map { (it[PauseListenHistoryKey] ?: false) to ((it[HistoryDuration] ?: 30f) * 1000).toLong() }
+            .map { it[PauseListenHistoryKey] ?: false }
             .distinctUntilChanged()
-            .collectLatest(scope) { (paused, durationMs) ->
+            .collectLatest(scope) { paused ->
                 historyPaused = paused
-                historyDurationMs = durationMs
                 historyReporters.values.forEach { it.refresh() }
             }
 
@@ -1492,7 +1492,7 @@ class MusicService :
             player = player,
             // Media3 posts final stats after release, including after the service scope is cancelled.
             scope = CoroutineScope(applicationScope.coroutineContext + Dispatchers.Main),
-            thresholdMs = { historyDurationMs },
+            thresholdMs = { HISTORY_THRESHOLD_MS },
             isEnabled = { !historyPaused && !YouTube.cookie.isNullOrBlank() },
             createReport = { videoId ->
                 val account = Triple(YouTube.cookie, YouTube.dataSyncId, YouTube.authUser)
@@ -4739,9 +4739,7 @@ class MusicService :
         playbackStats: PlaybackStats,
     ) {
         val mediaItem = eventTime.timeline.getWindow(eventTime.windowIndex, Timeline.Window()).mediaItem
-        val historyDurationMs = dataStore[HistoryDuration]?.times(1000f) ?: 30000f
-
-        if (playbackStats.totalPlayTimeMs >= historyDurationMs &&
+        if (playbackStats.totalPlayTimeMs >= HISTORY_THRESHOLD_MS &&
             !dataStore.get(PauseListenHistoryKey, false)
         ) {
             database.query {
@@ -4756,6 +4754,8 @@ class MusicService :
                     )
                 } catch (_: SQLException) {
                 }
+                // Tag the song with its genre (and any older songs still without one).
+                songGenreTagger.start()
             }
         }
     }
@@ -5737,6 +5737,8 @@ class MusicService :
     }
 
     companion object {
+        /** A play counts (history, stats, YouTube history) after 15 seconds of listening. */
+        const val HISTORY_THRESHOLD_MS = 15_000L
         private const val AUDIO_OUTPUT_CHANNEL_ID = "audio_output_prompt"
         const val AUDIO_OUTPUT_NOTIFICATION_ID = 7342
         private const val AUDIO_OUTPUT_OPEN_CHECK_MS = 900L

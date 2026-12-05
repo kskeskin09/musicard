@@ -113,7 +113,6 @@ val SettingsSearchIndex: List<SettingsSearchEntry> =
     SettingsSearchEntry(R.string.crossfade, R.string.player_and_audio, "settings/player"),
     SettingsSearchEntry(R.string.crossfade_duration, R.string.player_and_audio, "settings/player"),
     SettingsSearchEntry(R.string.crossfade_gapless, R.string.player_and_audio, "settings/player"),
-    SettingsSearchEntry(R.string.history_duration, R.string.player_and_audio, "settings/player"),
     SettingsSearchEntry(R.string.skip_silence, R.string.player_and_audio, "settings/player"),
     SettingsSearchEntry(R.string.skip_silence_instant, R.string.player_and_audio, "settings/player"),
     SettingsSearchEntry(R.string.sponsorblock_podcasts, R.string.player_and_audio, "settings/player"),

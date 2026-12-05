@@ -1078,6 +1078,9 @@
     <string name="stats_top_songs">Top songs</string>
     <string name="stats_top_artists">Top artists</string>
     <string name="stats_top_albums">Top albums</string>
+    <string name="stats_top_genres">Top genres</string>
+    <string name="stats_genre_share">%1$d%%</string>
+    <string name="stats_genre_songs">%1$d songs</string>
     <string name="stats_your_listening">Your listening</string>
     <string name="stats_minutes_listened">minutes listened</string>
     <string name="stats_plays">%1$d plays</string>
