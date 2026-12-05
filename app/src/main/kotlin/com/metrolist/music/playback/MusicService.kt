@@ -4379,6 +4379,32 @@ class MusicService :
         }
     }
 
+    private var wrapPreviewPlayer: ExoPlayer? = null
+
+    /**
+     * A second, quiet player for the year-end Wrap cards. It loads songs the same way as the main
+     * player (cache, downloads, stream resolving), but plays are not recorded in the history and
+     * it does not take audio focus or touch the queue.
+     */
+    fun wrapPreviewPlayer(): ExoPlayer =
+        wrapPreviewPlayer ?: ExoPlayer
+            .Builder(this)
+            .setMediaSourceFactory(createMediaSourceFactory(VolumeNormalizationAudioProcessor()) { wrapPreviewPlayer })
+            .setAudioAttributes(
+                AudioAttributes
+                    .Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .build(),
+                false,
+            ).build()
+            .also { wrapPreviewPlayer = it }
+
+    fun releaseWrapPreviewPlayer() {
+        wrapPreviewPlayer?.release()
+        wrapPreviewPlayer = null
+    }
+
     private fun createDataSourceFactory(
         normalizationProcessor: VolumeNormalizationAudioProcessor,
         playerProvider: () -> ExoPlayer?,
@@ -4927,6 +4953,7 @@ class MusicService :
         }
         DiscordRpcManager.destroy()
         connectivityObserver.unregister()
+        releaseWrapPreviewPlayer()
         abandonAudioFocus()
         closeAudioEffectSession()
         mediaLibrarySessionCallback.release()
