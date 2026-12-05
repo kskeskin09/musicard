@@ -96,6 +96,12 @@ import androidx.compose.foundation.border
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.foundation.isSystemInDarkTheme
+import com.metrolist.music.constants.AppLogoKey
+import com.metrolist.music.constants.LogoThemeKey
+import com.metrolist.music.utils.AppLogo
+import com.metrolist.music.utils.LogoTheme
+import com.metrolist.music.utils.rememberEnumPreference
 
 private val PageColors =
     mapOf(
@@ -505,14 +511,25 @@ private fun ColumnScope.IntroPage(
 ) {
     val accountName by rememberPreference(AccountNameKey, "")
     val firstName = accountName.trim().substringBefore(' ')
-    Spacer(Modifier.height(40.dp))
+    Spacer(Modifier.height(56.dp))
+    // The launcher logo and colours the user picked in Settings > Appearance > Logo.
+    val appLogo by rememberEnumPreference(AppLogoKey, defaultValue = AppLogo.SINGLE_NOTE)
+    val logoTheme by rememberEnumPreference(LogoThemeKey, defaultValue = LogoTheme.BLACK)
+    val (logoBackground, logoGlyph) = logoTheme.colors(isSystemInDarkTheme())
     Box(
-        modifier = Modifier.reveal().size(76.dp).clip(RoundedCornerShape(22.dp)).background(Color.White.copy(alpha = 0.18f)),
+        modifier =
+            Modifier
+                .reveal()
+                .size(76.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(logoBackground)
+                .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(22.dp)),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(painterResource(R.drawable.music_note), contentDescription = null, tint = Color.White, modifier = Modifier.size(40.dp))
+        // The glyph sits in a 108dp adaptive canvas, so it's drawn larger than the tile, as launchers do.
+        Icon(painterResource(appLogo.glyph), contentDescription = null, tint = logoGlyph, modifier = Modifier.requiredSize(114.dp))
     }
-    Spacer(Modifier.height(26.dp))
+    Spacer(Modifier.height(10.dp))
     Label("Musicard")
     Text(
         text = "Wrap\n${stats.year}",
