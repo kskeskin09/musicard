@@ -811,7 +811,7 @@ fun SongMenu(
         item {
             Material3MenuGroup(
                 items =
-                    listOf(
+                    listOfNotNull(
                         when (download?.state) {
                             Download.STATE_COMPLETED -> {
                                 Material3MenuItemData(
@@ -873,6 +873,7 @@ fun SongMenu(
                                 )
                             }
                         },
+                        removeFromLibraryMenuItem(song.id, onDismiss),
                     ),
             )
         }

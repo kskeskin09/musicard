@@ -397,7 +397,7 @@ fun QueueMenu(
         // Download section
         item {
             Material3MenuGroup(
-                items = listOf(
+                items = listOfNotNull(
                     when (download?.state) {
                         Download.STATE_COMPLETED -> {
                             Material3MenuItemData(
@@ -458,7 +458,8 @@ fun QueueMenu(
                                 }
                             )
                         }
-                    }
+                    },
+                    removeFromLibraryMenuItem(mediaMetadata.id, onDismiss),
                 )
             )
         }

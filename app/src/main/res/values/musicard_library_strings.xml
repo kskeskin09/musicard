@@ -9,4 +9,7 @@
     <string name="auto_download_library_desc">Downloads liked songs and songs in your playlists. Pauses while battery optimization is on.</string>
     <string name="auto_download_wifi_only">Download only via Wi-Fi</string>
     <string name="auto_download_wifi_only_desc">Off: also downloads on mobile data</string>
+    <string name="remove_from_library_confirm_title">Remove from library?</string>
+    <string name="remove_from_library_confirm">\"%s\" will be removed from all your playlists, Liked songs, Downloads (the file is deleted) and your Wrap lists. Removed songs are not replaced, so a list may end up one song shorter. Your listening history and stats stay as they are.</string>
+    <string name="removed_from_library">Removed from library</string>
 </resources>
