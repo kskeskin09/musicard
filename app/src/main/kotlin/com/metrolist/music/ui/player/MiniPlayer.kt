@@ -102,7 +102,10 @@ import com.metrolist.music.utils.joinToArtistString
 import com.metrolist.music.utils.rememberEnumPreference
 import com.metrolist.music.utils.rememberPreference
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.absoluteValue
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -125,6 +128,16 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.runtime.withFrameNanos
+import com.metrolist.music.constants.MiniPlayerCoverShape
+import com.metrolist.music.constants.MiniPlayerCoverShapeKey
+import com.metrolist.music.constants.MiniPlayerProgressLocation
+import com.metrolist.music.constants.MiniPlayerProgressLocationKey
 import androidx.compose.ui.platform.LocalContext
 import androidx.palette.graphics.Palette
 import coil3.imageLoader
@@ -152,6 +165,9 @@ class ProgressState(
             val duration = durationState.longValue
             return if (duration > 0) (positionState.longValue.toFloat() / duration).coerceIn(0f, 1f) else 0f
         }
+
+    val positionMs: Long get() = positionState.longValue
+    val durationMs: Long get() = durationState.longValue
 }
 
 @Composable
@@ -208,6 +224,11 @@ private fun NewMiniPlayer(
     var gradientColors by remember { mutableStateOf<List<Color>>(emptyList()) }
     val isSystemInDarkTheme = isSystemInDarkTheme()
     val darkTheme by rememberEnumPreference(DarkModeKey, defaultValue = DarkMode.AUTO)
+    val progressLocation by rememberEnumPreference(
+        MiniPlayerProgressLocationKey,
+        defaultValue = MiniPlayerProgressLocation.BOTTOM,
+    )
+    val coverShape by rememberEnumPreference(MiniPlayerCoverShapeKey, defaultValue = MiniPlayerCoverShape.SQUARE)
     val useDarkTheme =
         remember(darkTheme, isSystemInDarkTheme) {
             if (darkTheme == DarkMode.AUTO) isSystemInDarkTheme else darkTheme == DarkMode.ON
@@ -486,6 +507,7 @@ private fun NewMiniPlayer(
                     // is drawn, so at 0 the pill looks plain. Progress is read while drawing only.
                     .drawWithContent {
                         drawContent()
+                        if (progressLocation != MiniPlayerProgressLocation.BOTTOM) return@drawWithContent
                         val progress = progressState.progress
                         if (progress <= 0f) return@drawWithContent
                         val inset = 32.dp.toPx()
@@ -514,7 +536,9 @@ private fun NewMiniPlayer(
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxSize().padding(start = 10.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                // The swipe area below clips its content, so it keeps a little room around the
+                // cover (moved here from this padding) for the ring of "Album cover surround".
+                modifier = Modifier.fillMaxSize().padding(start = 10.dp - MiniCoverRingRoom, end = 8.dp, top = 4.dp, bottom = 4.dp),
             ) {
                 // Swiping moves only the cover and the song info, both ways; the pill, the progress
                 // line and the buttons stay put and switch to the new song once it changes. The
@@ -527,14 +551,16 @@ private fun NewMiniPlayer(
                             .clipToBounds()
                             .onSizeChanged { swipeWidthPx = it.width.toFloat() },
                 ) {
+                Box(modifier = Modifier.fillMaxSize().padding(start = MiniCoverRingRoom)) {
                     MiniSwipePreview(
                         metadata = previousMetadata,
                         onSurfaceColor = onSurfaceColor,
                         paused = swipePreviewPaused,
+                        coverShape = coverShape,
                         modifier =
                             Modifier.graphicsLayer {
                                 val offset = swipeOffset()
-                                translationX = offset - size.width
+                                translationX = offset - size.width - MiniCoverRingRoom.toPx()
                                 alpha = if (offset > 0f) 1f else 0f
                             },
                     )
@@ -542,6 +568,7 @@ private fun NewMiniPlayer(
                         metadata = nextMetadata,
                         onSurfaceColor = onSurfaceColor,
                         paused = swipePreviewPaused,
+                        coverShape = coverShape,
                         modifier =
                             Modifier.graphicsLayer {
                                 val offset = swipeOffset()
@@ -566,7 +593,10 @@ private fun NewMiniPlayer(
                     mediaMetadata = mediaMetadata,
                     primaryColor = primaryColor,
                     outlineColor = outlineColor,
+                    onSurfaceColor = onSurfaceColor,
                     listenTogetherManager = listenTogetherManager,
+                    coverShape = coverShape,
+                    progressLocation = progressLocation,
                 )
 
                 Spacer(modifier = Modifier.width(12.dp))
@@ -578,6 +608,7 @@ private fun NewMiniPlayer(
                     errorColor = errorColor,
                     modifier = Modifier.weight(1f),
                 )
+                }
                 }
                 }
 
@@ -631,7 +662,10 @@ private fun NewMiniPlayerPlayButton(
     mediaMetadata: MediaMetadata?,
     primaryColor: Color,
     outlineColor: Color,
+    onSurfaceColor: Color,
     listenTogetherManager: ListenTogetherManager?,
+    coverShape: MiniPlayerCoverShape,
+    progressLocation: MiniPlayerProgressLocation,
 ) {
     val isPlaying by playerConnection.isPlaying.collectAsState()
     val castIsPlaying by castHandler?.castIsPlaying?.collectAsState() ?: remember { mutableStateOf(false) }
@@ -640,7 +674,7 @@ private fun NewMiniPlayerPlayButton(
     val isMuted by playerConnection.isMuted.collectAsStateWithLifecycle()
 
     val haptic = LocalHapticFeedback.current
-    val artShape = RoundedCornerShape(10.dp)
+    val artShape = miniCoverShape(coverShape)
     // The art shrinks a little while the song is paused.
     val pausedLook = isListenTogetherGuest && isMuted ||
         (!isListenTogetherGuest && (!effectiveIsPlaying || playbackState == Player.STATE_ENDED))
@@ -650,6 +684,31 @@ private fun NewMiniPlayerPlayButton(
         label = "miniArtScale",
     )
 
+    // Disc: the cover turns with the song's position, so pausing stops it where it is, playing
+    // goes on from there and every song starts upright. Each frame reads the player directly
+    // (the shared position only updates every 100 ms, which would make the turn stutter).
+    val discAngle = remember { mutableFloatStateOf(0f) }
+    val isDisc = coverShape == MiniPlayerCoverShape.DISC
+    LaunchedEffect(isDisc, effectiveIsPlaying, isCasting, mediaMetadata?.id) {
+        if (!isDisc) return@LaunchedEffect
+        while (true) {
+            val position: Long
+            val duration: Long
+            if (isCasting) {
+                position = progressState.positionMs
+                duration = progressState.durationMs
+            } else {
+                position = runCatching { playerConnection.player.currentPosition }.getOrDefault(0L)
+                duration = runCatching { playerConnection.player.duration }.getOrDefault(0L)
+                    .takeIf { it > 0L } ?: progressState.durationMs
+            }
+            discAngle.floatValue = miniDiscAngle(position, duration)
+            if (!effectiveIsPlaying) break
+            withFrameNanos { }
+        }
+    }
+
+    val ringColor = onSurfaceColor.copy(alpha = 0.85f)
     Box(
         contentAlignment = Alignment.Center,
         modifier =
@@ -658,7 +717,17 @@ private fun NewMiniPlayerPlayButton(
                 .graphicsLayer {
                     scaleX = artScale
                     scaleY = artScale
-                },
+                }.then(
+                    if (progressLocation == MiniPlayerProgressLocation.COVER_SURROUND) {
+                        Modifier.coverProgressRing(
+                            round = coverShape != MiniPlayerCoverShape.SQUARE,
+                            color = ringColor,
+                            progress = { progressState.progress },
+                        )
+                    } else {
+                        Modifier
+                    },
+                ),
     ) {
         // Thumbnail with play/pause overlay
         Box(
@@ -692,7 +761,12 @@ private fun NewMiniPlayerPlayButton(
                     model = thumbnailUrl,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize().clip(artShape),
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .then(
+                                if (isDisc) Modifier.graphicsLayer { rotationZ = discAngle.floatValue } else Modifier,
+                            ).clip(artShape),
                 )
             }
 
@@ -976,6 +1050,7 @@ private fun MiniSwipePreview(
     metadata: MediaMetadata?,
     onSurfaceColor: Color,
     paused: Boolean,
+    coverShape: MiniPlayerCoverShape,
     modifier: Modifier = Modifier,
 ) {
     if (metadata == null) return
@@ -996,7 +1071,7 @@ private fun MiniSwipePreview(
                         val artScale = if (paused) 0.88f else 1f
                         scaleX = artScale
                         scaleY = artScale
-                    }.clip(RoundedCornerShape(10.dp)),
+                    }.clip(miniCoverShape(coverShape)),
         ) {
             AsyncImage(
                 model = thumbnailUrl,
@@ -1036,3 +1111,89 @@ private fun MiniSwipePreview(
         }
     }
 }
+
+/** Room kept left of the mini player cover for the ring of "Album cover surround". */
+private val MiniCoverRingRoom = 6.dp
+
+private val MiniSquareCoverShape = RoundedCornerShape(10.dp)
+
+private fun miniCoverShape(shape: MiniPlayerCoverShape): Shape =
+    if (shape == MiniPlayerCoverShape.SQUARE) MiniSquareCoverShape else CircleShape
+
+private const val MiniDiscBaseTurnMs = 20_000L
+private const val MiniDiscMaxAdjustMs = 3_000L
+
+/**
+ * How long one turn of the disc takes for a song. About 20 s, nudged by at most 3 s so that a
+ * whole number of turns fits the song and the disc is upright again exactly when it ends. When
+ * no nudge that small fits, it stays at 20 s.
+ */
+internal fun miniDiscTurnMs(durationMs: Long): Long {
+    if (durationMs <= 0L) return MiniDiscBaseTurnMs
+    val turns = durationMs.toDouble() / MiniDiscBaseTurnMs
+    return listOf(floor(turns).toLong(), ceil(turns).toLong())
+        .filter { it >= 1L }
+        .map { durationMs / it }
+        .filter { abs(it - MiniDiscBaseTurnMs) <= MiniDiscMaxAdjustMs }
+        .minByOrNull { abs(it - MiniDiscBaseTurnMs) }
+        ?: MiniDiscBaseTurnMs
+}
+
+/** The disc's angle (clockwise, 0 = upright) at a position in the song. */
+internal fun miniDiscAngle(positionMs: Long, durationMs: Long): Float {
+    val turn = miniDiscTurnMs(durationMs)
+    val pos = positionMs.coerceAtLeast(0L)
+    return (pos % turn).toFloat() / turn * 360f
+}
+
+/**
+ * Song progress as a ring just outside the cover (so the visible cover stays the same size).
+ * It starts at the top centre and runs clockwise, following the cover's rounded square or circle.
+ * Progress is read while drawing only.
+ */
+private fun Modifier.coverProgressRing(
+    round: Boolean,
+    color: Color,
+    progress: () -> Float,
+): Modifier =
+    drawWithCache {
+        val stroke = 2.5.dp.toPx()
+        val offset = 2.dp.toPx() + stroke / 2f
+        val left = -offset
+        val top = -offset
+        val right = size.width + offset
+        val bottom = size.height + offset
+        val path = Path()
+        val cx = size.width / 2f
+        if (round) {
+            path.moveTo(cx, top)
+            path.arcTo(Rect(left, top, right, bottom), -90f, 180f, false)
+            path.arcTo(Rect(left, top, right, bottom), 90f, 180f, false)
+        } else {
+            val r = 10.dp.toPx() + offset
+            val d = 2f * r
+            path.moveTo(cx, top)
+            path.lineTo(right - r, top)
+            path.arcTo(Rect(right - d, top, right, top + d), -90f, 90f, false)
+            path.lineTo(right, bottom - r)
+            path.arcTo(Rect(right - d, bottom - d, right, bottom), 0f, 90f, false)
+            path.lineTo(left + r, bottom)
+            path.arcTo(Rect(left, bottom - d, left + d, bottom), 90f, 90f, false)
+            path.lineTo(left, top + r)
+            path.arcTo(Rect(left, top, left + d, top + d), 180f, 90f, false)
+            path.lineTo(cx, top)
+        }
+        val measure = PathMeasure()
+        measure.setPath(path, false)
+        val length = measure.length
+        val segment = Path()
+        val ringStroke = Stroke(width = stroke, cap = StrokeCap.Round)
+        onDrawWithContent {
+            drawContent()
+            val p = progress()
+            if (p <= 0f || length <= 0f) return@onDrawWithContent
+            segment.reset()
+            measure.getSegment(0f, length * p, segment, true)
+            drawPath(segment, color = color, style = ringStroke)
+        }
+    }
