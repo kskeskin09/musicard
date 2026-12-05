@@ -3245,6 +3245,8 @@ class MusicService :
                     return@launch
                 }
 
+                // Offline, a fresh stream wouldn't load either; don't blame (and exclude) the client.
+                if (!isNetworkConnected.value) return@launch
                 initialBufferRecoveryAttemptedMediaId = mediaId
                 val failedStreamClient = songUrlCache.clientName(mediaId)
                 Timber.tag(TAG).w(
@@ -3566,6 +3568,17 @@ class MusicService :
         }
     }
 
+    private fun isIoOrResolveError(error: PlaybackException): Boolean =
+        error.errorCode == PlaybackException.ERROR_CODE_REMOTE_ERROR ||
+            error.errorCode in 2000..2999
+
+    /** The connection is gone, or the failure itself is a timeout/dropped connection rather than a YouTube answer. */
+    private fun isConnectionProblem(error: PlaybackException): Boolean {
+        if (isAudioRendererError(error) || isFileNotFoundError(error)) return false
+        if (!isNetworkConnected.value && isIoOrResolveError(error)) return true
+        return NetworkFailureDetector.isNetworkFailure(error)
+    }
+
     private fun isNetworkRelatedError(error: PlaybackException): Boolean {
         // Don't treat specific errors as network errors - they need special handling
         if (isExpiredUrlError(error) || isRangeNotSatisfiableError(error) || isPageReloadError(error)) {
@@ -3628,6 +3641,14 @@ class MusicService :
             .tag(TAG)
             .w(error, "Player error occurred for $mediaId: errorCode=${error.errorCode}, message=${error.message}")
         reportException(error)
+
+        // A weak or missing connection is not the song's fault: keep the song and try it again
+        // (backing off, and resuming on reconnect) instead of counting it toward the skip limit.
+        if (isConnectionProblem(error)) {
+            Timber.tag(TAG).d("Connection problem (connected=${isNetworkConnected.value}), retrying the same song")
+            waitOnNetworkError()
+            return
+        }
 
         if (mediaId != null && hasExceededRetryLimit(mediaId)) {
             Timber.tag(TAG).w("Song $mediaId has exceeded retry limit, skipping")
@@ -4494,6 +4515,18 @@ class MusicService :
                         }
 
                         else -> {
+                            if (NetworkFailureDetector.isNetworkFailure(throwable)) {
+                                val isTimeout = NetworkFailureDetector.isTimeout(throwable)
+                                throw PlaybackException(
+                                    getString(if (isTimeout) R.string.error_timeout else R.string.error_no_internet),
+                                    throwable,
+                                    if (isTimeout) {
+                                        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+                                    } else {
+                                        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED
+                                    },
+                                )
+                            }
                             throw PlaybackException(
                                 getString(R.string.error_unknown),
                                 throwable,
