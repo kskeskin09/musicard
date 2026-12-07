@@ -89,6 +89,8 @@ class WrapAudio(
         _current.value = song
         if (song == null) return
         val target = 1 - old
+        // If this player is still fading out the same song (a quick swipe back), it simply fades
+        // back in; a different song replaces it below.
         fadeOuts[target]?.cancel()
         if (loaded[target] != song.id) {
             preloadJob?.cancel()
@@ -98,7 +100,7 @@ class WrapAudio(
         playJob =
             scope.launch {
                 load(target, song)
-                if (paused) return@launch
+                if (paused || active != target) return@launch
                 val player = players[target]
                 player.volume = 0f
                 player.play()
@@ -108,8 +110,16 @@ class WrapAudio(
 
     private fun fadeOut(slot: Int) {
         val player = players[slot]
-        if (!player.isPlaying) return
         fadeOuts[slot]?.cancel()
+        // A song that was told to play but is still loading isn't "playing" yet, though it starts
+        // by itself once loaded. It has to be stopped too, or after a fast swipe back and forth two
+        // cards' songs end up playing together.
+        if (!player.playWhenReady) return
+        if (!player.isPlaying || player.volume == 0f) {
+            player.pause()
+            loaded[slot] = null
+            return
+        }
         fadeOuts[slot] =
             scope.launch {
                 fade(player, 0f, FADE_OUT_MS)
