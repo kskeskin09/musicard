@@ -76,7 +76,9 @@ fun WrapHomeCard(
                 .clip(RoundedCornerShape(24.dp))
                 .clickable(onClick = onClick),
     ) {
-        WrapBubbles(colors = HomeCardColors, seed = 3, blobScale = 0.6f)
+        // No live blur here: re-blurring the moving field every frame made Home stutter. The soft
+        // gradients look nearly the same at this size.
+        WrapBubbles(colors = HomeCardColors, seed = 3, blobScale = 0.6f, blurred = false)
         Row(modifier = Modifier.fillMaxWidth().fillMaxHeight().padding(20.dp)) {
             Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                 Text(

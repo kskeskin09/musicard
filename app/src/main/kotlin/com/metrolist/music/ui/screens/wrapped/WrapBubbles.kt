@@ -6,17 +6,16 @@
 package com.metrolist.music.ui.screens.wrapped
 
 import android.os.Build
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -27,6 +26,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -45,6 +46,8 @@ internal fun WrapBubbles(
     modifier: Modifier = Modifier,
     blobScale: Float = 1f,
     loopMs: Int = 60_000,
+    animated: Boolean = true,
+    blurred: Boolean = true,
 ) {
     val blobs =
         remember(seed) {
@@ -79,14 +82,20 @@ internal fun WrapBubbles(
                 )
             }
         }
-    val transition = rememberInfiniteTransition(label = "wrap_bubbles")
-    val time by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(loopMs + (seed % 4) * (loopMs / 10), easing = LinearEasing), RepeatMode.Restart),
-        label = "wrap_bubbles_time",
-    )
-    val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    // Moves only while asked to and while the app is in front; a paused field keeps its place.
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val running = animated && lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    val loopDuration = loopMs + (seed % 4) * (loopMs / 10)
+    val clock = remember { Animatable(0f) }
+    LaunchedEffect(running, loopDuration) {
+        if (!running) return@LaunchedEffect
+        while (true) {
+            val remaining = ((1f - clock.value) * loopDuration).toInt().coerceAtLeast(1)
+            clock.animateTo(1f, tween(remaining, easing = LinearEasing))
+            clock.snapTo(0f)
+        }
+    }
+    val canBlur = blurred && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     Box(
         modifier =
@@ -100,6 +109,7 @@ internal fun WrapBubbles(
                     .fillMaxSize()
                     .then(if (canBlur) Modifier.blur(36.dp, BlurredEdgeTreatment.Rectangle) else Modifier),
         ) {
+            val time = clock.value
             val turn = 2f * PI.toFloat()
             blobs.forEach { b ->
                 val radius = b.radiusDp * density * blobScale
@@ -129,6 +139,7 @@ internal fun WrapBubbles(
                     .fillMaxSize()
                     .then(if (canBlur) Modifier.blur(3.dp, BlurredEdgeTreatment.Rectangle) else Modifier),
         ) {
+            val time = clock.value
             val turn = 2f * PI.toFloat()
             bubbles.forEach { b ->
                 val radius = b.radiusDp * density * blobScale.coerceAtLeast(0.6f)

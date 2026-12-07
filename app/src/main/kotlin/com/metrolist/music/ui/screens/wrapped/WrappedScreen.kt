@@ -369,7 +369,8 @@ private fun WrapBackground(
 ) {
     val target = cover ?: PageColors.getValue(page)
     val colors = target.mapIndexed { i, color -> animateColorAsState(color, tween(900), label = "wrap_bg_$i").value }
-    WrapBubbles(colors = colors, seed = page.ordinal, loopMs = 120_000)
+    // Only the card on screen moves; the cards kept ready on either side stay still.
+    WrapBubbles(colors = colors, seed = page.ordinal, loopMs = 120_000, animated = LocalWrapActive.current)
 }
 
 @Composable
