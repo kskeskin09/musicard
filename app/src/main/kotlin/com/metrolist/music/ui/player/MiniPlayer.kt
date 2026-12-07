@@ -572,7 +572,9 @@ private fun NewMiniPlayer(
                         modifier =
                             Modifier.graphicsLayer {
                                 val offset = swipeOffset()
-                                translationX = offset + size.width
+                                // The swipe ends at -(width + ring room), so the next song lands
+                                // exactly where the current cover sits, not 6 dp to its left.
+                                translationX = offset + size.width + MiniCoverRingRoom.toPx()
                                 alpha = if (offset < 0f) 1f else 0f
                             },
                     )
