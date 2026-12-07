@@ -1432,7 +1432,7 @@ class MainActivity : FragmentActivity() {
                             // Pre-calculate values for graphicsLayer to avoid reading state during composition
                             val navBarTotalHeight = bottomInset + NavigationBarHeight
 
-                            if (!showRail && currentRoute != "wrapped") {
+                            if (!showRail && currentRoute !in FullScreenRoutes) {
                                 Box {
                                     // The page fades darker toward the tab bar (and the mini player
                                     // above it, when one is showing), like the fade under the title.
@@ -1599,7 +1599,7 @@ class MainActivity : FragmentActivity() {
                                     )
                                 }
                             } else {
-                                if (currentRoute != "wrapped") {
+                                if (currentRoute !in FullScreenRoutes) {
                                     if (activePlayerConnection != null) {
                                         BottomSheetPlayer(
                                             state = playerBottomSheetState,
@@ -1664,7 +1664,7 @@ class MainActivity : FragmentActivity() {
                                     }
                                 }
 
-                            if (showRail && currentRoute != "wrapped") {
+                            if (showRail && currentRoute !in FullScreenRoutes) {
                                 AppNavigationRail(
                                     navigationItems = navigationItems,
                                     currentRoute = currentRoute,
@@ -1679,7 +1679,7 @@ class MainActivity : FragmentActivity() {
                                     .weight(1f)
                                     .then(
                                         Modifier.bottomEdgeBlur(
-                                            enabled = miniPlayerBlur && bottomFadeHeight > 14.dp && currentRoute != "wrapped",
+                                            enabled = miniPlayerBlur && bottomFadeHeight > 14.dp && currentRoute !in FullScreenRoutes,
                                             startFromBottomPx = { with(density) { bottomFadeHeight.toPx() } },
                                         ),
                                     ),
@@ -2133,3 +2133,6 @@ val LocalIsPlayerExpanded = compositionLocalOf { false }
 // there it takes to reach most of its strength.
 private val BottomFadeLead = 18.dp
 private val BottomFadeRamp = 14.dp
+
+/** Pages that cover the whole screen, without the tab bar and the mini player. */
+private val FullScreenRoutes = setOf<String?>("wrapped", "find_new_music")
