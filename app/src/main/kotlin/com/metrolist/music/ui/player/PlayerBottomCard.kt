@@ -1250,6 +1250,15 @@ fun CompactLyrics(
 
     val textMeasurer = androidx.compose.ui.text.rememberTextMeasurer()
 
+    // Height of the lyrics area. Below the last line there is always enough empty room for it to
+    // reach the current-line spot (the top in the small card, about a third down when opened), so
+    // the last lines keep moving up like the others and the lines already sung leave the view
+    // instead of staying visible above them.
+    var viewportHeightPx by remember { mutableIntStateOf(0) }
+    val endRoom =
+        with(density) { viewportHeightPx.toDp() } - topPadding - with(density) { anchorPx.toDp() }
+    val bottomPadding = maxOf(lerp(16.dp + navBottom, openBottomPadding, fraction), endRoom)
+
     Box(modifier = modifier.fillMaxSize()) {
     LazyColumn(
         state = listState,
@@ -1259,9 +1268,9 @@ fun CompactLyrics(
                 start = sidePadding,
                 end = sidePadding,
                 top = topPadding,
-                bottom = lerp(16.dp + navBottom, openBottomPadding, fraction),
+                bottom = bottomPadding,
             ),
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().onSizeChanged { viewportHeightPx = it.height },
     ) {
         items(cardItems) { item ->
             when (item) {
