@@ -5,15 +5,9 @@
 
 package com.metrolist.music.ui.screens.shorts
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -45,6 +39,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +50,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -571,68 +567,101 @@ private fun ThreeLineLyrics(
     val otherStyle = typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
     val dim = if (modern) 0.4f else 0.5f
 
-    AnimatedContent(
-        targetState = if (synced) currentIndex else 0,
-        transitionSpec = {
-            val forward = targetState > initialState
-            (slideInVertically(tween(LineChangeMillis)) { if (forward) it / 3 else -it / 3 } + fadeIn(tween(LineChangeMillis)))
-                .togetherWith(slideOutVertically(tween(LineChangeMillis)) { if (forward) -it / 3 else it / 3 } + fadeOut(tween(LineChangeMillis)))
-        },
-        label = "shortsLyrics",
-        modifier = Modifier.fillMaxSize(),
-    ) { index ->
-        // Before the first line, the first line waits as the next one.
-        val previous = if (synced) lines.getOrNull(index - 1) else null
-        val current = if (synced) lines.getOrNull(index) else lines.getOrNull(0)
-        val next = if (synced) lines.getOrNull(index + 1) else lines.getOrNull(1)
-        Column(
-            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 10.dp),
-        ) {
-            LyricLine(previous?.text.orEmpty(), otherStyle, color.copy(alpha = dim), maxLines = 1)
-            val words = current?.words
-            if (synced && current != null && !words.isNullOrEmpty() && isCurrent) {
-                SweepingWordsLine(
-                    words = words,
-                    positionMsProvider = positionMs,
+    // Every line moves on its own: when a line ends it slides up and shrinks into the previous
+    // line's place, the next one grows into the middle, and a new line comes in from below.
+    val center = if (synced) currentIndex else 0
+    val first = (center - 2).coerceAtLeast(0)
+    val last = (center + 2).coerceAtMost(lines.lastIndex)
+    val smallScale = (otherStyle.fontSize.value / activeStyle.fontSize.value).coerceIn(0.5f, 1f)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.fillMaxSize().clipToBounds().padding(horizontal = 18.dp),
+    ) {
+        for (index in first..last) {
+            key(index) {
+                ShortsLyricLine(
+                    line = lines[index],
+                    slot = index - center,
+                    active = synced && index == center,
+                    sweep = synced && isCurrent && index == center,
+                    positionMs = positionMs,
+                    style = activeStyle,
+                    restWeight = otherStyle.fontWeight ?: FontWeight.Medium,
+                    smallScale = smallScale,
                     color = color,
-                    dimAlpha = dim,
-                    style = activeStyle,
-                    textAlign = TextAlign.Center,
-                    liftSungPart = modern,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            } else {
-                LyricLine(
-                    text = current?.text ?: if (synced) "♪" else "",
-                    style = activeStyle,
-                    color = if (synced) color else color.copy(alpha = 0.85f),
-                    maxLines = 2,
+                    dim = if (synced) dim else 0.85f,
+                    modern = modern,
                 )
             }
-            LyricLine(next?.text.orEmpty(), otherStyle, color.copy(alpha = dim), maxLines = 1)
         }
     }
 }
 
+/**
+ * One lyric line in the shorts box. [slot] is its place: -1 above, 0 in the middle, 1 below,
+ * further away hidden. Moving to another place slides it there while it grows or shrinks.
+ */
 @Composable
-private fun LyricLine(
-    text: String,
+private fun ShortsLyricLine(
+    line: LyricsEntry,
+    slot: Int,
+    active: Boolean,
+    sweep: Boolean,
+    positionMs: () -> Long,
     style: androidx.compose.ui.text.TextStyle,
+    restWeight: FontWeight,
+    smallScale: Float,
     color: Color,
-    maxLines: Int,
+    dim: Float,
+    modern: Boolean,
 ) {
-    Text(
-        text = text,
-        style = style,
-        color = color,
-        maxLines = maxLines,
-        overflow = TextOverflow.Ellipsis,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth(),
+    val place by animateFloatAsState(
+        targetValue = slot.toFloat(),
+        animationSpec = tween(LineChangeMillis, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+        label = "shortsLyricPlace",
     )
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val spacingPx = with(density) { LineSpacing.toPx() }
+    val layer =
+        Modifier.fillMaxWidth().graphicsLayer {
+            val away = kotlin.math.abs(place)
+            val nearness = (1f - away).coerceIn(0f, 1f)
+            translationY = place * spacingPx
+            val scale = smallScale + (1f - smallScale) * nearness
+            scaleX = scale
+            scaleY = scale
+            alpha =
+                if (away <= 1f) {
+                    if (sweep) 1f else dim + (1f - dim) * nearness
+                } else {
+                    (dim * (2f - away)).coerceAtLeast(0f)
+                }
+        }
+    val words = line.words
+    if (sweep && !words.isNullOrEmpty()) {
+        SweepingWordsLine(
+            words = words,
+            positionMsProvider = positionMs,
+            color = color,
+            dimAlpha = dim,
+            style = style,
+            textAlign = TextAlign.Center,
+            liftSungPart = modern,
+            modifier = layer,
+        )
+    } else {
+        Text(
+            text = line.text,
+            style = if (active) style else style.copy(fontWeight = restWeight),
+            color = color,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = layer,
+        )
+    }
 }
 
 private val LyricsBoxHeight = 150.dp
-private const val LineChangeMillis = 320
+private const val LineChangeMillis = 380
+private val LineSpacing = 44.dp
