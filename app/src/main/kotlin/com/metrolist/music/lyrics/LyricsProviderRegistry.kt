@@ -33,22 +33,24 @@ data class LyricsProviderInfo(
     val displayName: String,
     @StringRes val description: Int,
     val enableKey: Preferences.Key<Boolean>,
-    val enabledByDefault: Boolean = true,
-)
+) {
+    /** Only the default sources (see DefaultEnabledLyricsProviderKeys) start on. */
+    val enabledByDefault: Boolean get() = com.metrolist.music.constants.lyricsProviderOnByDefault(enableKey)
+}
 
 object LyricsProviderRegistry {
     /**
-     * Every source, in the default order: the most reliable and best-timed for English (and
-     * other Western) songs first, Asian-focused sources after them, YouTube's own text last.
+     * Every source, in the default order: the five that start on first (BetterLyrics, Apple Music,
+     * Musixmatch, Spotify, LyricsPlus), then the rest, which start off.
      */
     val providers: List<LyricsProviderInfo> = listOf(
         LyricsProviderInfo("BetterLyrics", BetterLyricsProvider, "Better Lyrics", R.string.lyrics_src_desc_betterlyrics, EnableBetterLyricsKey),
         LyricsProviderInfo("Paxsenix", PaxsenixLyricsProvider, "Apple Music (Paxsenix)", R.string.lyrics_src_desc_paxsenix, EnablePaxsenixKey),
         LyricsProviderInfo("Musixmatch", MusixmatchLyricsProvider, "Musixmatch (Paxsenix)", R.string.lyrics_src_desc_musixmatch, EnableMusixmatchLyricsKey),
+        LyricsProviderInfo("Spotify", SpotifyLyricsProvider, "Spotify (Paxsenix)", R.string.lyrics_src_desc_spotify, EnableSpotifyLyricsKey),
         LyricsProviderInfo("LyricsPlus", LyricsPlusProvider, "LyricsPlus", R.string.lyrics_src_desc_lyricsplus, EnableLyricsPlus),
         LyricsProviderInfo("LrcRed", LrcRedLyricsProvider, "lrc.red", R.string.lyrics_src_desc_lrcred, EnableLrcRedLyricsKey),
         LyricsProviderInfo("Unison", UnisonLyricsProvider, "Unison", R.string.lyrics_src_desc_unison, EnableUnisonLyricsKey),
-        LyricsProviderInfo("Spotify", SpotifyLyricsProvider, "Spotify (Paxsenix)", R.string.lyrics_src_desc_spotify, EnableSpotifyLyricsKey),
         LyricsProviderInfo("LrcLib", LrcLibLyricsProvider, "LrcLib", R.string.lyrics_src_desc_lrclib, EnableLrcLibKey),
         LyricsProviderInfo("SimpMusicLyrics", SimpMusicLyricsProvider, "SimpMusic", R.string.lyrics_src_desc_simpmusic, EnableSimpMusicLyricsKey),
         LyricsProviderInfo("NetEase", NetEaseLyricsProvider, "NetEase", R.string.lyrics_src_desc_netease, EnableNetEaseLyricsKey),
@@ -58,14 +60,7 @@ object LyricsProviderRegistry {
         LyricsProviderInfo("Zemer", ZemerLyricsProvider, "Zemer", R.string.lyrics_src_desc_zemer, EnableZemerKey),
         LyricsProviderInfo("YouTube", YouTubeLyricsProvider, "YouTube Music", R.string.lyrics_src_desc_youtube, EnableYouTubeMusicLyricsKey),
         LyricsProviderInfo("YouTubeSubtitle", YouTubeSubtitleLyricsProvider, "YouTube Subtitle", R.string.lyrics_src_desc_youtube_subtitle, EnableYouTubeSubtitleLyricsKey),
-        LyricsProviderInfo(
-            "YouTubeAutoCaptions",
-            YouTubeAutoCaptionsLyricsProvider,
-            "YouTube Auto Captions",
-            R.string.lyrics_src_desc_youtube_auto,
-            EnableYouTubeAutoCaptionsKey,
-            enabledByDefault = false,
-        ),
+        LyricsProviderInfo("YouTubeAutoCaptions", YouTubeAutoCaptionsLyricsProvider, "YouTube Auto Captions", R.string.lyrics_src_desc_youtube_auto, EnableYouTubeAutoCaptionsKey),
     )
 
     private val providerMap = providers.associate { it.id to it.provider }

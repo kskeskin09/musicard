@@ -519,6 +519,9 @@ private fun ShortsLyricsBox(
             null ->
                 Text("…", color = textColor.copy(alpha = 0.5f), fontSize = 18.sp)
 
+            // "No lyrics for this song" is on: show nothing.
+            "" -> Unit
+
             LyricsEntity.LYRICS_NOT_FOUND ->
                 Text(
                     text = stringResource(R.string.lyrics_not_found),

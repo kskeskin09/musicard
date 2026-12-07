@@ -89,6 +89,7 @@ import com.metrolist.music.constants.OpenRouterDefaultModel
 import com.metrolist.music.constants.OpenRouterModelKey
 import com.metrolist.music.constants.DeeplFormalityKey
 import com.metrolist.music.utils.rememberPreference
+import com.metrolist.music.db.entities.isMarkedNoLyrics
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -372,6 +373,7 @@ fun LyricsMenu(
 
     var showRomanization by rememberSaveable { mutableStateOf(false) }
     var isChecked by remember { mutableStateOf(songProvider()?.romanizeLyrics ?: true) }
+    var noLyricsForSong by remember { mutableStateOf(lyricsProvider().isMarkedNoLyrics()) }
 
     var lyricsOffset by rememberSaveable { mutableIntStateOf(songProvider()?.lyricsOffset ?: 0) }
 
@@ -691,6 +693,47 @@ fun LyricsMenu(
                                     text = "${if (lyricsOffset >= 0) "+" else ""}${lyricsOffset}ms",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        )
+                    )
+
+                    // Last item: hide lyrics for this song and stop searching for them.
+                    add(
+                        Material3MenuItemData(
+                            title = { Text(stringResource(R.string.no_lyrics_for_this_song)) },
+                            description = { Text(stringResource(R.string.no_lyrics_for_this_song_desc)) },
+                            icon = {
+                                Icon(
+                                    painter = painterResource(R.drawable.lyrics_off),
+                                    contentDescription = null,
+                                )
+                            },
+                            onClick = {
+                                noLyricsForSong = !noLyricsForSong
+                                viewModel.setNoLyrics(mediaMetadataProvider(), lyricsProvider(), noLyricsForSong)
+                            },
+                            trailingContent = {
+                                Switch(
+                                    checked = noLyricsForSong,
+                                    onCheckedChange = { newCheckedState ->
+                                        noLyricsForSong = newCheckedState
+                                        viewModel.setNoLyrics(mediaMetadataProvider(), lyricsProvider(), newCheckedState)
+                                    },
+                                    thumbContent = {
+                                        Icon(
+                                            painter = painterResource(
+                                                id = if (noLyricsForSong) R.drawable.check else R.drawable.close
+                                            ),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(SwitchDefaults.IconSize)
+                                        )
+                                    },
+                                    colors = SwitchDefaults.colors(
+                                        uncheckedThumbColor = MaterialTheme.colorScheme.primaryContainer,
+                                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                        checkedTrackColor = MaterialTheme.colorScheme.primary
+                                    )
                                 )
                             }
                         )

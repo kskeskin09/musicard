@@ -17,7 +17,7 @@ object PaxsenixLyricsProvider : LyricsProvider {
     
     override val name = "Paxsenix"
 
-    override fun isEnabled(context: Context): Boolean = context.dataStore[EnablePaxsenixKey] ?: true
+    override fun isEnabled(context: Context): Boolean = context.dataStore[EnablePaxsenixKey] ?: com.metrolist.music.constants.lyricsProviderOnByDefault(EnablePaxsenixKey)
 
     override suspend fun getLyrics(
         context: Context,

@@ -14,7 +14,7 @@ import com.metrolist.music.utils.get
 object KuGouLyricsProvider : LyricsProvider {
     override val name = "Kugou"
     override fun isEnabled(context: Context): Boolean =
-        context.dataStore[EnableKugouKey] ?: true
+        context.dataStore[EnableKugouKey] ?: com.metrolist.music.constants.lyricsProviderOnByDefault(EnableKugouKey)
 
     override suspend fun getLyrics(
         context: Context,

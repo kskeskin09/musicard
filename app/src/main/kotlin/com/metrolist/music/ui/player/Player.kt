@@ -219,6 +219,7 @@ import com.metrolist.music.constants.SliderStyleKey
 import com.metrolist.music.constants.ThumbnailCornerRadius
 import com.metrolist.music.constants.UseNewPlayerDesignKey
 import com.metrolist.music.db.entities.LyricsEntity
+import com.metrolist.music.db.entities.isMarkedNoLyrics
 import com.metrolist.music.extensions.metadata
 import com.metrolist.music.extensions.togglePlayPause
 import com.metrolist.music.extensions.toggleRepeatMode
@@ -3018,6 +3019,11 @@ fun InlineLyricsView(
         when {
             lyrics == null -> {
                 DraggableLyricsState { ContainedLoadingIndicator() }
+            }
+
+            // "No lyrics for this song": keep the area completely empty.
+            currentLyrics.isMarkedNoLyrics() -> {
+                DraggableLyricsState {}
             }
 
             lyrics == LyricsEntity.LYRICS_NOT_FOUND -> {

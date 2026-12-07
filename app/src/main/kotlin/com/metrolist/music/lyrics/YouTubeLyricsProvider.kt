@@ -18,7 +18,7 @@ import kotlinx.coroutines.withContext
 object YouTubeLyricsProvider : LyricsProvider {
     override val name = "YouTube Music"
 
-    override fun isEnabled(context: Context): Boolean = context.dataStore[EnableYouTubeMusicLyricsKey] ?: true
+    override fun isEnabled(context: Context): Boolean = context.dataStore[EnableYouTubeMusicLyricsKey] ?: com.metrolist.music.constants.lyricsProviderOnByDefault(EnableYouTubeMusicLyricsKey)
 
     override suspend fun getLyrics(
         context: Context,

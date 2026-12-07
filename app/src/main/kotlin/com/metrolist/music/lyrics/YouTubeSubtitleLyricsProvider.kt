@@ -14,7 +14,7 @@ import com.metrolist.innertube.YouTube
 object YouTubeSubtitleLyricsProvider : LyricsProvider {
     override val name = "YouTube Subtitle"
 
-    override fun isEnabled(context: Context): Boolean = context.dataStore[EnableYouTubeSubtitleLyricsKey] ?: true
+    override fun isEnabled(context: Context): Boolean = context.dataStore[EnableYouTubeSubtitleLyricsKey] ?: com.metrolist.music.constants.lyricsProviderOnByDefault(EnableYouTubeSubtitleLyricsKey)
 
     override suspend fun getLyrics(
         context: Context,

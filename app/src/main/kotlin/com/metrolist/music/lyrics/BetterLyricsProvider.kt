@@ -14,7 +14,7 @@ import com.metrolist.music.utils.get
 object BetterLyricsProvider : LyricsProvider {
     override val name = "BetterLyrics"
 
-    override fun isEnabled(context: Context): Boolean = context.dataStore[EnableBetterLyricsKey] ?: true
+    override fun isEnabled(context: Context): Boolean = context.dataStore[EnableBetterLyricsKey] ?: com.metrolist.music.constants.lyricsProviderOnByDefault(EnableBetterLyricsKey)
 
     override suspend fun getLyrics(
         context: Context,
