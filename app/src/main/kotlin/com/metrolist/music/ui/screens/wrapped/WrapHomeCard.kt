@@ -46,8 +46,8 @@ import com.metrolist.music.ui.utils.resize
 private val HomeCardColors = listOf(Color(0xFFFF5F6D), Color(0xFF7B2FF7), Color(0xFF11998E))
 
 /**
- * The Home card that opens Wrap, about as tall as three Quick picks rows. Shown from December 15
- * to January 1 (always in test builds). Once Wrap is ready it shows the year's top covers.
+ * The Home card that opens Wrap, about as tall as three Quick picks rows. Shown from December 1
+ * to December 31. Once Wrap is ready it shows the year's top covers.
  */
 @Composable
 fun WrapHomeCard(

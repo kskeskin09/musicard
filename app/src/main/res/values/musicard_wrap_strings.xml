@@ -4,7 +4,7 @@
     <string name="wrap_title">Wrap %1$d</string>
     <string name="wrap_intro_greeting">%1$s, let\'s look back at your year.</string>
     <string name="wrap_intro_greeting_no_name">Let\'s look back at your year.</string>
-    <string name="wrap_intro_subtitle">Everything you listened to from January 1 to December 14.</string>
+    <string name="wrap_intro_subtitle">Everything you listened to from January 1 to November 30.</string>
     <string name="wrap_intro_since">Your history in the app starts on %1$s.</string>
     <string name="wrap_start">Start</string>
     <string name="wrap_loading">Getting your year ready…</string>

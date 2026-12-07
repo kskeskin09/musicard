@@ -8,7 +8,6 @@ package com.metrolist.music.ui.screens.wrapped
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.metrolist.music.BuildConfig
 import com.metrolist.music.db.MusicDatabase
 import com.metrolist.music.db.entities.PlaylistEntity
 import com.metrolist.music.utils.SyncUtils
@@ -31,19 +30,18 @@ import java.time.ZoneOffset
 import javax.inject.Inject
 
 object WrapAvailability {
-    /** Test builds (nightly and PR builds carry a commit in their version name) always show Wrap. */
-    val isTestBuild: Boolean get() = BuildConfig.VERSION_NAME != BuildConfig.BASE_VERSION_NAME
+    /**
+     * Wrap shows from December 1 to December 31 for everyone, test builds included (Kerem's
+     * rule), and is gone on January 1. Its saved playlist stays.
+     */
+    fun isSeason(today: LocalDate = LocalDate.now()): Boolean = today.monthValue == 12
 
-    fun isSeason(today: LocalDate = LocalDate.now()): Boolean =
-        (today.monthValue == 12 && today.dayOfMonth >= 15) || (today.monthValue == 1 && today.dayOfMonth == 1)
+    fun isAvailable(today: LocalDate = LocalDate.now()): Boolean = isSeason(today)
 
-    fun isAvailable(today: LocalDate = LocalDate.now()): Boolean = isTestBuild || isSeason(today)
+    fun year(today: LocalDate = LocalDate.now()): Int = today.year
 
-    /** On January 1st Wrap still shows the year that just ended. */
-    fun year(today: LocalDate = LocalDate.now()): Int = if (today.monthValue == 1) today.year - 1 else today.year
-
-    /** Wrap counts plays from January 1 up to (not including) December 15, when it opens. */
-    fun periodEnd(year: Int): LocalDateTime = LocalDateTime.of(year, 12, 15, 0, 0)
+    /** Wrap counts plays from January 1 up to (not including) December 1, when it opens. */
+    fun periodEnd(year: Int): LocalDateTime = LocalDateTime.of(year, 12, 1, 0, 0)
 }
 
 sealed interface WrapUiState {

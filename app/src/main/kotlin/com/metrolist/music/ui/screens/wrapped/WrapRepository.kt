@@ -128,7 +128,7 @@ constructor(
         val today = LocalDate.now()
         val year = WrapAvailability.year(today)
         val from = LocalDateTime.of(year, 1, 1, 0, 0).toEpochMillis()
-        // Wrap covers January 1 to December 14. Plays from December 15 on still count everywhere
+        // Wrap covers January 1 to November 30. Plays from December 1 on still count everywhere
         // else in the app, but not here.
         val to = WrapAvailability.periodEnd(year).toEpochMillis()
         val rows = database.wrapEvents(from, to)
