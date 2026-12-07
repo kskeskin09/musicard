@@ -27,6 +27,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
@@ -45,8 +46,8 @@ import com.metrolist.music.ui.utils.resize
 private val HomeCardColors = listOf(Color(0xFFFF5F6D), Color(0xFF7B2FF7), Color(0xFF11998E))
 
 /**
- * The Home card that opens Wrap, about as tall as three Quick picks rows. Shown from December 15
- * to January 1 (always in test builds). Once Wrap is ready it shows the year's top covers.
+ * The Home card that opens Wrap, about as tall as three Quick picks rows. Shown from December 1
+ * to December 31. Once Wrap is ready it shows the year's top covers.
  */
 @Composable
 fun WrapHomeCard(
@@ -55,13 +56,16 @@ fun WrapHomeCard(
 ) {
     val year = WrapAvailability.year()
     val state by viewModel.state.collectAsState()
+    // Front to back: top song, top album, top artist (Kerem's order).
     val covers =
-        (state as? WrapUiState.Ready)
-            ?.stats
-            ?.topSongs
-            ?.take(3)
-            ?.map { it.song.thumbnailUrl }
-            .orEmpty()
+        (state as? WrapUiState.Ready)?.stats?.let { stats ->
+            val topArtist = stats.topArtists.firstOrNull()
+            listOfNotNull(
+                stats.topSongs.firstOrNull()?.song?.thumbnailUrl,
+                stats.topAlbums.firstOrNull()?.thumbnailUrl,
+                topArtist?.let { it.artist.thumbnailUrl ?: it.songs.firstOrNull()?.song?.thumbnailUrl },
+            )
+        }.orEmpty()
 
     Box(
         modifier =
@@ -72,7 +76,9 @@ fun WrapHomeCard(
                 .clip(RoundedCornerShape(24.dp))
                 .clickable(onClick = onClick),
     ) {
-        WrapBubbles(colors = HomeCardColors, seed = 3, blobScale = 0.6f)
+        // No live blur here: re-blurring the moving field every frame made Home stutter. The soft
+        // gradients look nearly the same at this size.
+        WrapBubbles(colors = HomeCardColors, seed = 3, blobScale = 0.6f, blurred = false)
         Row(modifier = Modifier.fillMaxWidth().fillMaxHeight().padding(20.dp)) {
             Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                 Text(
@@ -131,6 +137,7 @@ fun WrapHomeCard(
                                     .size(92.dp - (index * 8).dp)
                                     .shadow(10.dp, RoundedCornerShape(14.dp))
                                     .clip(RoundedCornerShape(14.dp))
+                                    .blur(7.dp)
                                     .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
                                     .background(Color.White.copy(alpha = 0.2f)),
                         )
