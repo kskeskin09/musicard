@@ -488,7 +488,7 @@ object LyricsUtils {
                 val plainText = content.replace(Regex("<\\d{1,2}:\\d{2}\\.\\d{2,3}>\\s*"), "").trim()
                 
                 val lineTimeMs = wordTimings?.firstOrNull()?.startTime?.let { (it * 1000).toLong() } ?: 0L
-                result.add(LyricsEntry(lineTimeMs, plainText, wordTimings, agent = lastNonBgAgent ?: "bg", isBackground = true))
+                result.add(LyricsEntry(lineTimeMs, plainText, wordTimings?.let { spacedLike(it, plainText) }, agent = lastNonBgAgent ?: "bg", isBackground = true))
                 return@forEachIndexed
             }
             
@@ -519,7 +519,7 @@ object LyricsUtils {
                 if (!agent.isNullOrBlank()) {
                     lastNonBgAgent = agent
                 }
-                result.add(LyricsEntry(lineTimeMs, plainText, wordTimings, agent = agent, isBackground = false))
+                result.add(LyricsEntry(lineTimeMs, plainText, wordTimings?.let { spacedLike(it, plainText) }, agent = agent, isBackground = false))
                 return@forEachIndexed
             }
             
@@ -564,7 +564,7 @@ object LyricsUtils {
                 if (!isBackground && !agent.isNullOrBlank()) {
                     lastNonBgAgent = agent
                 }
-                result.add(LyricsEntry(lineTimeMs, plainText, wordTimings, agent = if (isBackground) lastNonBgAgent ?: "bg" else agent, isBackground = isBackground))
+                result.add(LyricsEntry(lineTimeMs, plainText, wordTimings?.let { spacedLike(it, plainText) }, agent = if (isBackground) lastNonBgAgent ?: "bg" else agent, isBackground = isBackground))
             }
         }
 
@@ -733,7 +733,7 @@ object LyricsUtils {
 
                     if (wordTimestamps != null) {
                         result.addAll(entries.map { entry ->
-                            LyricsEntry(entry.time, entry.text, wordTimestamps, agent = entry.agent, isBackground = entry.isBackground, endTime = entry.endTime)
+                            LyricsEntry(entry.time, entry.text, spacedLike(wordTimestamps, entry.text), agent = entry.agent, isBackground = entry.isBackground, endTime = entry.endTime)
                         })
                     } else {
                         result.addAll(entries)
@@ -743,6 +743,25 @@ object LyricsUtils {
             i++
         }
         return result.sorted()
+    }
+
+    /**
+     * The `<word:start:end|...>` timing lines carry no spaces, so every piece used to get one
+     * after it, which split syllables of one word apart ("görm eye"). The line's own text has
+     * the real spacing: a piece gets a space only where the text has one after it.
+     */
+    internal fun spacedLike(
+        words: List<WordTimestamp>,
+        lineText: String,
+    ): List<WordTimestamp> {
+        var cursor = 0
+        return words.mapIndexed { index, word ->
+            val at = lineText.indexOf(word.text, cursor)
+            if (at < 0) return words
+            cursor = at + word.text.length
+            val spaceAfter = index < words.lastIndex && lineText.getOrNull(cursor)?.isWhitespace() == true
+            word.copy(hasTrailingSpace = spaceAfter)
+        }
     }
 
     private fun parseWordTimestamps(data: String): List<WordTimestamp>? {

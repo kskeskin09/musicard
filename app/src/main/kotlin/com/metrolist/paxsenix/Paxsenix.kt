@@ -371,7 +371,7 @@ object Paxsenix {
         if (!hasWordLevel) {
             // Non-synced: return as plain text with no timestamps
             val plain = response.content
-                .map { line -> line.text.joinToString(" ") { it.text } }
+                .map { line -> joinSyllables(line.text) }
                 .filter { it.isNotBlank() }
                 .joinToString("\n")
             Timber.d("Generated plain (non-synced) lyrics: ${response.content.size} lines")
@@ -391,7 +391,7 @@ object Paxsenix {
                     else -> "{agent:v1}"
                 }
 
-                val lineText = line.text.joinToString(" ") { it.text }
+                val lineText = joinSyllables(line.text)
 
                 if (lineText.isNotBlank()) {
                     appendLine(String.format(Locale.US, "[%02d:%02d.%02d]%s%s", minutes, seconds, centiseconds, agent, lineText))
@@ -411,6 +411,19 @@ object Paxsenix {
         Timber.d("Generated ${response.content.size} lines from content array")
         return@runCatching lrc
     }
+
+    /**
+     * Joins a line's pieces into its text. Apple splits some words into syllables and marks every
+     * piece followed by more of the same word with `part`; no space goes after those
+     * ("görm" + "eye" is "görmeye").
+     */
+    private fun joinSyllables(pieces: List<com.metrolist.paxsenix.models.LyricText>): String =
+        buildString {
+            pieces.forEachIndexed { index, piece ->
+                append(piece.text)
+                if (!piece.part && index < pieces.lastIndex && !piece.text.endsWith(' ')) append(' ')
+            }
+        }.trim()
 
     suspend fun getAllLyrics(
         title: String,

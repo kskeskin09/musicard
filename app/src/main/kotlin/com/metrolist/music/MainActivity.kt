@@ -508,6 +508,15 @@ class MainActivity : FragmentActivity() {
                 }
             }
 
+            // Paxsenix lyrics used to split syllables of one word with spaces ("görm eye"); the
+            // stored ones are fetched again once, with the words joined right.
+            if (preferences[com.metrolist.music.constants.PaxsenixSpacingRefetchDoneKey] != true) {
+                database.query { deleteLyricsByProvider("Paxsenix") }
+                safeDataStoreEdit { settings ->
+                    settings[com.metrolist.music.constants.PaxsenixSpacingRefetchDoneKey] = true
+                }
+            }
+
             if (preferences[VideoThumbnailMigrationDoneKey] != true) {
                 database.repairMissingVideoThumbnails()
                 safeDataStoreEdit { settings ->
