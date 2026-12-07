@@ -92,6 +92,9 @@ import java.util.Locale
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.border
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -232,6 +235,22 @@ private fun WrapStory(
         }
     }
 
+    // Each card stays at most CARD_MS, then the story moves on by itself. The timer starts over on
+    // every card, and holds while a swipe is under way or the app is in the background.
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val currentPage = pagerState.currentPage
+    val cardProgress = remember(currentPage) { Animatable(0f) }
+    val timerRunning = lifecycleState.isAtLeast(Lifecycle.State.RESUMED) && !pagerState.isScrollInProgress
+    LaunchedEffect(cardProgress, timerRunning) {
+        if (!timerRunning) return@LaunchedEffect
+        val left = ((1f - cardProgress.value) * CARD_MS).toInt()
+        if (left > 0) cardProgress.animateTo(1f, tween(left, easing = LinearEasing))
+        if (currentPage < pages.lastIndex) {
+            // Runs on its own scope: the swipe pauses this timer, which must not stop the swipe.
+            scope.launch { pagerState.animateScrollToPage(currentPage + 1) }
+        }
+    }
+
     LaunchedEffect(pagerState, audio) {
         var first = true
         snapshotFlow { pagerState.currentPage }.collect { index ->
@@ -340,13 +359,20 @@ private fun WrapStory(
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
             pages.indices.forEach { i ->
+                // Cards already seen are white, cards to come are gray, and the card on screen
+                // fills from gray to white as its time runs out.
                 Box(
                     modifier =
                         Modifier
                             .weight(1f)
                             .height(3.dp)
                             .clip(RoundedCornerShape(2.dp))
-                            .background(Color.White.copy(alpha = if (i <= pagerState.currentPage) 1f else 0.3f)),
+                            .background(Color.White.copy(alpha = if (i < currentPage) 1f else 0.3f))
+                            .drawBehind {
+                                if (i == currentPage) {
+                                    drawRect(Color.White, size = size.copy(width = size.width * cardProgress.value))
+                                }
+                            },
                 )
             }
         }
@@ -1382,3 +1408,6 @@ private fun StoryList(
         )
     }
 }
+
+/** How long a Wrap card stays before the story moves on by itself (Kerem asked for 15 s). */
+private const val CARD_MS = 15_000
