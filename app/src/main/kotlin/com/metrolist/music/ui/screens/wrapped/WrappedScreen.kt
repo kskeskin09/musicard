@@ -113,6 +113,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.delay
 
+/** The start card has nothing to share and the summary has its own Share button (Kerem's rule). */
+private val WrapPage.hasShareButton: Boolean get() = this != WrapPage.INTRO && this != WrapPage.SUMMARY
+
 private val PageColors =
     mapOf(
         WrapPage.INTRO to listOf(0xFFFF5F6D, 0xFF7B2FF7, 0xFF1B0B3A),
@@ -292,11 +295,11 @@ private fun WrapStory(
                                 },
                             )
                         }
-                        // Room for the share button below every card but the summary.
-                        Spacer(Modifier.height(if (page == WrapPage.SUMMARY) 16.dp else 64.dp))
+                        // Room for the share button below every card but the intro and the summary.
+                        Spacer(Modifier.height(if (page.hasShareButton) 64.dp else 16.dp))
                     }
                 }
-                if (page != WrapPage.SUMMARY) {
+                if (page.hasShareButton) {
                     // Sits outside the recorded layer, so it isn't part of the shared picture.
                     Box(
                         modifier =

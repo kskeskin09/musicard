@@ -1,3 +1,34 @@
+---v13.13.0
+# Musicard 13.13.0
+
+## Highlights
+- Wrap: your year in music, waiting for you on Home from December 1 to December 31
+- Find New Musics in Search: swipe through new songs like shorts, starting at their best part, with lyrics and a like button
+- Stats: every song you play gets a genre that stays, with a new Top genres section after Top albums
+- Remove from library in song menus: takes the song out of your playlists, Liked songs, downloads and library at once (history and stats stay)
+
+## New features
+- Mini player: show progress as a ring around the cover, and pick a square, round or spinning disc cover
+- Double-tap seek shows "+5 sec" / "-5 sec" on the album art
+- Mini lyrics: new "Enlarge current line in mini lyrics" setting, and line changes no longer jump
+- The player remembers whether you last had mini lyrics or Up next open, also after a restart
+
+## Fixes and improvements
+- Weak internet no longer skips songs: the same song retries and goes on when the connection is back
+- A play now counts after 15 seconds everywhere (the History duration setting is gone)
+- Search: Recommended comes first with up to 3 songs, your own songs first; tapping one keeps your search; the list starts at the top; tapping the Search tab again opens the keyboard
+- Lyrics no longer split words with stray spaces ("gün görm eye")
+- Fixed a crash when downloads changed while the app was in the background
+- Turkish is complete everywhere, in the friendly "sen" tone
+
+## Türkçe özet
+- Wrap: 1–31 Aralık arasında ana sayfada yılın müzik özeti seni bekliyor. Açıp kendin gör
+- Aramada Yeni Müzikler Keşfet: yeni şarkıları shorts gibi kaydırarak dinleme
+- İstatistiklerde kalıcı şarkı türleri ve En çok dinlenen türler
+- Şarkı menüsünde Kütüphaneden kaldır
+- Mini player'da kapak çevresinde ilerleme halkası ve kare, yuvarlak ya da dönen plak kapak
+- Zayıf internette şarkılar atlanmıyor, dinleme 15 saniyede sayılıyor, arama ve sözlerde düzeltmeler, Türkçe çeviri tamamlandı
+
 ---v13.12.0
 # Musicard 13.12.0
 
