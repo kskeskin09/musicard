@@ -96,6 +96,9 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.alpha
 import androidx.compose.animation.animateColorAsState
 import com.metrolist.music.utils.rememberPreference
+import com.metrolist.music.utils.dataStore
+import com.metrolist.music.utils.get
+import com.metrolist.music.utils.safeDataStoreEdit
 import com.metrolist.music.constants.RespectAgentPositioningKey
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -159,6 +162,11 @@ import kotlinx.coroutines.flow.drop
 
 internal const val LyricsPage = 0
 internal const val UpNextPage = 1
+
+// Last page of the player's bottom card while the app runs (loaded from settings once).
+private object PlayerCardPageMemory {
+    var page: Int? = null
+}
 private val CardBottomFade = 72.dp
 
 /**
@@ -198,7 +206,17 @@ fun PlayerBottomCard(
     // Opens the song menu for a song in the Up next list.
     onQueueSongMoreClick: (androidx.media3.common.Timeline.Window) -> Unit = {},
 ) {
-    val pagerState = rememberPagerState(pageCount = { 2 })
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // The card is removed while the player is collapsed to the mini player, so the last chosen
+    // page (mini lyrics or mini Up next) is kept here and in settings, and shown again on reopen.
+    val initialPage =
+        remember {
+            (
+                PlayerCardPageMemory.page
+                    ?: context.dataStore.get(com.metrolist.music.constants.PlayerCardPageKey, LyricsPage)
+            ).coerceIn(LyricsPage, UpNextPage)
+        }
+    val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { 2 })
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val playerConnection = LocalPlayerConnection.current
     val currentLyrics = playerConnection?.currentLyrics?.collectAsStateWithLifecycle()?.value
@@ -212,7 +230,13 @@ fun PlayerBottomCard(
     }
     val latestOnPageChanged by rememberUpdatedState(onPageChanged)
     LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.currentPage }.collect { latestOnPageChanged(it) }
+        snapshotFlow { pagerState.currentPage }.collect { page ->
+            latestOnPageChanged(page)
+            if (PlayerCardPageMemory.page != page) {
+                PlayerCardPageMemory.page = page
+                context.safeDataStoreEdit { it[com.metrolist.music.constants.PlayerCardPageKey] = page }
+            }
+        }
     }
     val coroutineScope = rememberCoroutineScope()
     val corner = 28.dp * (1f - expandFraction().coerceIn(0f, 1f))

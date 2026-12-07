@@ -535,6 +535,8 @@ val LyricStyleKey = stringPreferencesKey("lyricStyle")
 
 /** In the small lyrics box under the player, the current line is drawn larger than the others. */
 val MiniLyricsEnlargeCurrentKey = booleanPreferencesKey("miniLyricsEnlargeCurrent")
+// Last page shown in the player's bottom card (0 = mini lyrics, 1 = mini Up next).
+val PlayerCardPageKey = intPreferencesKey("playerCardPage")
 val LyricsBlurKey = booleanPreferencesKey("lyricsBlur")
 val LyricsBlurKeepNeighborsKey = booleanPreferencesKey("lyricsBlurKeepNeighbors")
 val LyricsBlurStrengthKey = floatPreferencesKey("lyricsBlurStrength")
