@@ -2,7 +2,7 @@
 # Musicard 13.13.0
 
 ## Highlights
-- Wrap: your year in music is waiting on Home from December 1 to December 31. Open it and see
+- Wrap: your year in music, waiting for you on Home from December 1 to December 31
 - Find New Musics in Search: swipe through new songs like shorts, starting at their best part, with lyrics and a like button
 - Stats: every song you play gets a genre that stays, with a new Top genres section after Top albums
 - Remove from library in song menus: takes the song out of your playlists, Liked songs, downloads and library at once (history and stats stay)
