@@ -483,6 +483,16 @@ class MainActivity : FragmentActivity() {
             val preferences = dataStore.data.first()
             val currentVersion = BuildConfig.BASE_VERSION_NAME
 
+            // New default lyrics sources (BetterLyrics, Apple Music, Musixmatch, Spotify, LyricsPlus on,
+            // the rest off) and their order: applied once to everyone.
+            if (preferences[com.metrolist.music.constants.LyricsProviderDefaultsV3AppliedKey] != true) {
+                safeDataStoreEdit { settings ->
+                    com.metrolist.music.lyrics.LyricsProviderRegistry.providers.forEach { settings.remove(it.enableKey) }
+                    settings.remove(com.metrolist.music.constants.LyricsProviderOrderV2Key)
+                    settings[com.metrolist.music.constants.LyricsProviderDefaultsV3AppliedKey] = true
+                }
+            }
+
             // SimpMusic Removal Migration
             if (preferences[SimpMusicMigrationDoneKey] != true) {
                 safeDataStoreEdit { settings ->

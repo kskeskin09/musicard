@@ -142,6 +142,7 @@ import com.metrolist.music.constants.PlayerBackgroundStyleKey
 import com.metrolist.music.constants.TranslateLanguageKey
 import com.metrolist.music.constants.TranslateModeKey
 import com.metrolist.music.db.entities.LyricsEntity.Companion.LYRICS_NOT_FOUND
+import com.metrolist.music.db.entities.isMarkedNoLyrics
 import com.metrolist.music.lyrics.LyricsEntry
 import com.metrolist.music.lyrics.LyricsTranslationHelper
 import com.metrolist.music.lyrics.LyricsUtils.findCurrentLineIndex
@@ -789,7 +790,10 @@ fun OriginalLyrics(
             }
         }
 
-        if (lyrics == LYRICS_NOT_FOUND) {
+        if (lyricsEntity.isMarkedNoLyrics()) {
+            // "No lyrics for this song": nothing at all, not even "Lyrics not found".
+            Box(modifier = Modifier.fillMaxSize())
+        } else if (lyrics == LYRICS_NOT_FOUND) {
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center,

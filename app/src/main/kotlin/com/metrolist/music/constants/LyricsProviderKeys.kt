@@ -5,6 +5,7 @@
 
 package com.metrolist.music.constants
 
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 
@@ -21,6 +22,28 @@ val EnableSpotifyLyricsKey = booleanPreferencesKey("enableSpotifyLyrics")
 val EnableUnisonLyricsKey = booleanPreferencesKey("enableUnisonLyrics")
 val EnablePortatoLyricsKey = booleanPreferencesKey("enablePortatoLyrics")
 val EnableLrcRedLyricsKey = booleanPreferencesKey("enableLrcRedLyrics")
+
+/**
+ * Sources that are on until the user turns them off. Every other source starts off.
+ * (BetterLyrics, Apple Music, Musixmatch, Spotify, LyricsPlus.)
+ */
+val DefaultEnabledLyricsProviderKeys: Set<Preferences.Key<Boolean>> by lazy {
+    setOf(
+        EnableBetterLyricsKey,
+        EnablePaxsenixKey,
+        EnableMusixmatchLyricsKey,
+        EnableSpotifyLyricsKey,
+        EnableLyricsPlus,
+    )
+}
+
+fun lyricsProviderOnByDefault(key: Preferences.Key<Boolean>): Boolean = key in DefaultEnabledLyricsProviderKeys
+
+/**
+ * Set once the 2026-12 default sources and order were applied: every source switch and the order
+ * go back to their defaults one time, so everyone starts from the new defaults.
+ */
+val LyricsProviderDefaultsV3AppliedKey = booleanPreferencesKey("lyricsProviderDefaultsV3Applied")
 
 /** Keep asking the other sources until word-by-word lyrics turn up, and take the best-timed ones. */
 val SearchBestSyncedLyricsKey = booleanPreferencesKey("searchBestSyncedLyrics")

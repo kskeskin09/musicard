@@ -16,6 +16,7 @@ import com.metrolist.music.constants.PrefetchNextLyricsCountKey
 import com.metrolist.music.constants.PrefetchNextLyricsKey
 import com.metrolist.music.db.MusicDatabase
 import com.metrolist.music.db.entities.LyricsEntity
+import com.metrolist.music.db.entities.isMarkedNoLyrics
 import com.metrolist.music.lyrics.LyricsHelper
 import com.metrolist.music.models.MediaMetadata
 import com.metrolist.music.models.toMediaMetadata
@@ -253,7 +254,7 @@ constructor(
                     if (!isActive) break
                     if (_lyrics.value.containsKey(song.id)) continue
                     val text =
-                        database.lyrics(song.id).first()?.lyrics
+                        database.lyrics(song.id).first()?.let { if (it.isMarkedNoLyrics()) "" else it.lyrics }
                             ?: runCatching { lyricsHelper.getLyrics(song, cancelOtherJobs = false).lyrics }
                                 .getOrElse {
                                     if (it is kotlinx.coroutines.CancellationException) throw it

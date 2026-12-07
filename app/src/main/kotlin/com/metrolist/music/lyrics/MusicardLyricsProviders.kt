@@ -32,9 +32,9 @@ import kotlinx.coroutines.withContext
 abstract class SwitchableLyricsProvider(
     override val name: String,
     private val enableKey: Preferences.Key<Boolean>,
-    private val enabledByDefault: Boolean = true,
 ) : LyricsProvider {
-    override fun isEnabled(context: Context): Boolean = context.dataStore[enableKey] ?: enabledByDefault
+    override fun isEnabled(context: Context): Boolean =
+        context.dataStore[enableKey] ?: com.metrolist.music.constants.lyricsProviderOnByDefault(enableKey)
 
     protected abstract suspend fun fetch(
         id: String,
@@ -102,9 +102,8 @@ object LrcRedLyricsProvider : SwitchableLyricsProvider("lrc.red", EnableLrcRedLy
         CommunityTtmlLyrics.lrcRed(title, artist, duration)
 }
 
-/** Off by default: speech-recognition captions are a last resort when nothing else has the song. */
 object YouTubeAutoCaptionsLyricsProvider :
-    SwitchableLyricsProvider("YouTube Auto Captions", EnableYouTubeAutoCaptionsKey, enabledByDefault = false) {
+    SwitchableLyricsProvider("YouTube Auto Captions", EnableYouTubeAutoCaptionsKey) {
     override suspend fun fetch(id: String, title: String, artist: String, duration: Int, album: String?) =
         YouTube.autoCaptions(id)
 }

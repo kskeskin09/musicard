@@ -79,6 +79,24 @@ constructor(
         job = null
     }
 
+    /**
+     * "No lyrics for this song": on = forget the lyrics and remember that this song has none
+     * (nothing is shown and it is never searched); off = search again, same as Refetch.
+     */
+    fun setNoLyrics(
+        mediaMetadata: MediaMetadata,
+        lyricsEntity: LyricsEntity?,
+        noLyrics: Boolean,
+    ) {
+        if (noLyrics) {
+            database.query {
+                upsert(LyricsEntity(mediaMetadata.id, LyricsEntity.LYRICS_NOT_FOUND, LyricsEntity.PROVIDER_NO_LYRICS))
+            }
+        } else {
+            refetchLyrics(mediaMetadata, lyricsEntity)
+        }
+    }
+
     fun refetchLyrics(
         mediaMetadata: MediaMetadata,
         lyricsEntity: LyricsEntity?,

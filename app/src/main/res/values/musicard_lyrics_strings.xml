@@ -20,4 +20,6 @@
     <string name="prefetch_next_lyrics_count_desc">How many upcoming songs in the queue get their lyrics fetched early</string>
     <string name="mini_lyrics_enlarge_current">Enlarge current line in mini lyrics</string>
     <string name="mini_lyrics_enlarge_current_desc">In the small lyrics box under the player, the line being sung is shown larger. When off, all lines keep the same size; the current line is still highlighted</string>
+    <string name="no_lyrics_for_this_song">No lyrics for this song</string>
+    <string name="no_lyrics_for_this_song_desc">Leave the lyrics area empty and don\'t search lyrics for this song. Refetch turns it off and searches again</string>
 </resources>

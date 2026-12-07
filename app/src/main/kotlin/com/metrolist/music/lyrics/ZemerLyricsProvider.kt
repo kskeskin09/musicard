@@ -76,7 +76,7 @@ object ZemerLyricsProvider : LyricsProvider {
     }
 
     override fun isEnabled(context: Context): Boolean =
-        context.dataStore[EnableZemerKey] ?: true
+        context.dataStore[EnableZemerKey] ?: com.metrolist.music.constants.lyricsProviderOnByDefault(EnableZemerKey)
 
     override suspend fun getLyrics(
         context: Context,

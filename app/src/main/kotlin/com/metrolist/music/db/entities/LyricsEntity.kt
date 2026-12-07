@@ -20,5 +20,15 @@ data class LyricsEntity(
 ) {
     companion object {
         const val LYRICS_NOT_FOUND = "LYRICS_NOT_FOUND"
+
+        /**
+         * Provider value saved with [LYRICS_NOT_FOUND] when "No lyrics for this song" is on:
+         * the lyrics area stays empty and the song is never searched again until a refetch.
+         */
+        const val PROVIDER_NO_LYRICS = "MusicardNoLyrics"
     }
 }
+
+/** True when the user turned on "No lyrics for this song" for this song. */
+fun LyricsEntity?.isMarkedNoLyrics(): Boolean =
+    this != null && lyrics == LyricsEntity.LYRICS_NOT_FOUND && provider == LyricsEntity.PROVIDER_NO_LYRICS

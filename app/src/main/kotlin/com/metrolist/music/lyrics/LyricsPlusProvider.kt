@@ -168,7 +168,7 @@ object LyricsPlusProvider : LyricsProvider {
     }
 
     override fun isEnabled(context: Context): Boolean =
-        context.dataStore[EnableLyricsPlus] ?: false
+        context.dataStore[EnableLyricsPlus] ?: com.metrolist.music.constants.lyricsProviderOnByDefault(EnableLyricsPlus)
 
     private suspend fun fetchFromUrl(
         url: String,
