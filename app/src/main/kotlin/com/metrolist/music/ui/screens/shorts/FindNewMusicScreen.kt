@@ -310,6 +310,8 @@ private fun ShortsPage(
     val layoutDirection = LocalLayoutDirection.current
     val dbSong by database.song(song.id).collectAsState(initial = null)
     val liked = dbSong?.song?.liked == true
+    val currentLiked = androidx.compose.runtime.rememberUpdatedState(liked)
+    var heartBurst by remember { mutableIntStateOf(0) }
     var showAddToPlaylist by remember { mutableStateOf(false) }
     val doubleTapSeek by rememberPreference(DoubleTapSeekKey, defaultValue = true)
     val incrementalSeek by rememberPreference(SeekExtraSeconds, defaultValue = false)
@@ -359,32 +361,34 @@ private fun ShortsPage(
                         }.clip(RoundedCornerShape(16.dp))
                         .background(Color.White.copy(alpha = 0.08f))
                         .pointerInput(doubleTapSeek, isCurrent) {
+                            // One tap pauses or resumes. Two taps like the song (a heart pops up);
+                            // with double-tap seek on, two taps near the left or right edge seek.
                             detectTapGestures(
                                 onTap = { onTogglePause() },
-                                onDoubleTap =
-                                    if (!doubleTapSeek || !isCurrent) {
-                                        null
-                                    } else {
-                                        { offset ->
-                                            val third = size.width / 3f
-                                            if (offset.x <= third || offset.x >= size.width - third) {
-                                                val now = System.currentTimeMillis()
-                                                skipMultiplier = if (incrementalSeek && now - lastSeekTap < 1000) skipMultiplier + 1 else 1
-                                                lastSeekTap = now
-                                                val skip = 5000L * skipMultiplier
-                                                val back =
-                                                    (layoutDirection == LayoutDirection.Ltr && offset.x < size.width / 2) ||
-                                                        (layoutDirection == LayoutDirection.Rtl && offset.x > size.width / 2)
-                                                if (back) {
-                                                    onSeek(positionMs() - skip)
-                                                    seekLabel.show(context.getString(R.string.seek_backward_short, (skip / 1000).toInt()))
-                                                } else {
-                                                    onSeek(positionMs() + skip)
-                                                    seekLabel.show(context.getString(R.string.seek_forward_short, (skip / 1000).toInt()))
-                                                }
-                                            }
+                                onDoubleTap = { offset ->
+                                    val third = size.width / 3f
+                                    val nearEdge = offset.x <= third || offset.x >= size.width - third
+                                    if (doubleTapSeek && isCurrent && nearEdge) {
+                                        val now = System.currentTimeMillis()
+                                        skipMultiplier = if (incrementalSeek && now - lastSeekTap < 1000) skipMultiplier + 1 else 1
+                                        lastSeekTap = now
+                                        val skip = 5000L * skipMultiplier
+                                        val back =
+                                            (layoutDirection == LayoutDirection.Ltr && offset.x < size.width / 2) ||
+                                                (layoutDirection == LayoutDirection.Rtl && offset.x > size.width / 2)
+                                        if (back) {
+                                            onSeek(positionMs() - skip)
+                                            seekLabel.show(context.getString(R.string.seek_backward_short, (skip / 1000).toInt()))
+                                        } else {
+                                            onSeek(positionMs() + skip)
+                                            seekLabel.show(context.getString(R.string.seek_forward_short, (skip / 1000).toInt()))
                                         }
-                                    },
+                                    } else {
+                                        // Only adds the like; a song already liked stays liked.
+                                        if (!currentLiked.value) service?.toggleLikeSong(song)
+                                        heartBurst++
+                                    }
+                                },
                             )
                         },
             ) {
@@ -395,6 +399,7 @@ private fun ShortsPage(
                     modifier = Modifier.fillMaxSize(),
                 )
                 SeekLabel(seekLabel, Modifier.align(Alignment.TopCenter).padding(top = 16.dp))
+                LikeBurst(heartBurst, Modifier.align(Alignment.Center))
             }
         }
 
@@ -437,6 +442,40 @@ private fun ShortsPage(
             isCurrent = isCurrent,
         )
     }
+}
+
+/** A big heart that pops up on the cover and fades away, each time [count] goes up. */
+@Composable
+private fun LikeBurst(
+    count: Int,
+    modifier: Modifier = Modifier,
+) {
+    if (count == 0) return
+    val scale = remember { androidx.compose.animation.core.Animatable(0f) }
+    val alpha = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(count) {
+        alpha.snapTo(1f)
+        scale.snapTo(0.4f)
+        scale.animateTo(1.15f, tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        scale.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 400f))
+        delay(350)
+        launch { scale.animateTo(1.25f, tween(260)) }
+        alpha.animateTo(0f, tween(260))
+    }
+    androidx.compose.material3.Icon(
+        painter = androidx.compose.ui.res.painterResource(R.drawable.favorite),
+        contentDescription = null,
+        tint = com.metrolist.music.ui.theme.likedTint(Color.White),
+        modifier =
+            modifier
+                .padding(24.dp)
+                .fillMaxSize(0.38f)
+                .graphicsLayer {
+                    scaleX = scale.value
+                    scaleY = scale.value
+                    this.alpha = alpha.value
+                },
+    )
 }
 
 /** The song's progress like in the player; it can be dragged to another moment. */
