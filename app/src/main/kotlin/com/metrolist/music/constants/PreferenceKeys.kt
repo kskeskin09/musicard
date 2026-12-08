@@ -337,6 +337,8 @@ val PlaylistViewTypeKey = stringPreferencesKey("playlistViewType")
 val PlaylistEditLockKey = booleanPreferencesKey("playlistEditLock")
 // The home screen sections in the order chosen under Content > Edit home screen (comma-separated ids).
 val HomeSectionOrderKey = stringPreferencesKey("home_section_order")
+// Set once the saved home order was reset so the new default (Today's vibe above Recents) applies.
+val HomeOrderDefaultsV2AppliedKey = booleanPreferencesKey("homeOrderDefaultsV2Applied")
 val PreferredLyricsProviderKey = stringPreferencesKey("lyricsProvider")
 val LyricsProviderOrderKey = stringPreferencesKey("lyricsProviderOrder")
 val SimpMusicMigrationDoneKey = booleanPreferencesKey("simpMusicMigrationDone")
