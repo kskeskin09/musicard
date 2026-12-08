@@ -56,18 +56,38 @@ constructor(
     private val _state = MutableStateFlow<WrapUiState>(WrapUiState.Loading)
     val state: StateFlow<WrapUiState> = _state
 
+    /** The year the current [state] was worked out for; Wrap comes back every December. */
+    private var preparedYear = 0
+
     fun onAppStart() {
         if (WrapAvailability.isAvailable()) {
             prepare()
         } else {
+            // Wrap is over for this year: clear what it kept, so next December starts fresh with
+            // that year's songs. The Wrap playlists stay (Kerem's rule).
             downloadUtil.removeWrapDownloads()
+            scope.launch { clearYearCaches() }
+        }
+    }
+
+    private suspend fun clearYearCaches() {
+        mutex.withLock {
+            synchronized(this) { starts.clear() }
+            synchronized(startsLock) { runCatching { startsFile.delete() } }
+            runCatching { File(context.filesDir, "wrap_genres.json").delete() }
+            _state.value = WrapUiState.Loading
+            preparedYear = 0
         }
     }
 
     fun prepare() {
         scope.launch {
             mutex.withLock {
+                val year = WrapAvailability.year()
+                // An app left open from one December to the next works the new year out again.
+                if (preparedYear != 0 && preparedYear != year) _state.value = WrapUiState.Loading
                 if (_state.value !is WrapUiState.Loading) return@withLock
+                preparedYear = year
                 val result = runCatching { load() }.onFailure { Timber.tag(TAG).e(it, "Wrap failed to load") }
                 val ready = result.getOrNull() ?: WrapUiState.Empty
                 _state.value = ready

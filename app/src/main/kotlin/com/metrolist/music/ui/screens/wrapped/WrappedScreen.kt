@@ -1345,7 +1345,7 @@ private fun StoryImage(stats: WrapStats) {
                 .background(Brush.linearGradient(PageColors.getValue(WrapPage.SUMMARY), start = Offset.Zero, end = Offset(900f, 1800f))),
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            val random = kotlin.random.Random(2026)
+            val random = kotlin.random.Random(stats.year)
             repeat(14) {
                 drawCircle(
                     Color.White.copy(alpha = 0.06f + random.nextFloat() * 0.1f),
