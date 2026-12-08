@@ -493,6 +493,15 @@ class MainActivity : FragmentActivity() {
                 }
             }
 
+            // New default home order (Today's vibe right above Recents): applied once to everyone,
+            // replacing any order saved before. It can still be changed under Edit home screen.
+            if (preferences[com.metrolist.music.constants.HomeOrderDefaultsV2AppliedKey] != true) {
+                safeDataStoreEdit { settings ->
+                    settings.remove(com.metrolist.music.constants.HomeSectionOrderKey)
+                    settings[com.metrolist.music.constants.HomeOrderDefaultsV2AppliedKey] = true
+                }
+            }
+
             // SimpMusic Removal Migration
             if (preferences[SimpMusicMigrationDoneKey] != true) {
                 safeDataStoreEdit { settings ->
