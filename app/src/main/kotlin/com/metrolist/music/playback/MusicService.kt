@@ -2305,6 +2305,8 @@ class MusicService :
                             .filterVideoSongs(cachedHideVideoSongs)
                 }
             }
+        // A short list may already need its next songs: they come from this mix.
+        automixJob?.invokeOnCompletion { scope.launch { ensureUpcomingSongs() } }
     }
 
     fun addToQueueAutomix(
@@ -2617,6 +2619,8 @@ class MusicService :
         // A list that still has pages of its own loads those first (see onMediaItemTransition).
         if (currentQueue.hasNextPage()) return
         if (player.currentMetadata?.isEpisode == true || isListenTogetherGuest()) return
+        // The list's own YouTube Music mix is still loading: wait for it (getAutomix calls back).
+        if (automixJob?.isActive == true) return
         val missing = MIN_UPCOMING_SONGS - upcomingSongCount(MIN_UPCOMING_SONGS)
         if (missing <= 0) return
 
@@ -2632,6 +2636,21 @@ class MusicService :
                 val known = HashSet<String>()
                 for (i in 0 until player.mediaItemCount) known.add(player.getMediaItemAt(i).mediaId)
                 val found = ArrayList<MediaItem>()
+                // First the mix YouTube Music made for this playlist or album (shown under the
+                // queue as suggestions), the way YouTube Music goes on when a list ends.
+                val mix = automixItems.value
+                if (mix.isNotEmpty()) {
+                    val taken = HashSet<String>()
+                    for (item in mix) {
+                        if (found.size >= missing) break
+                        if (item.metadata?.isEpisode == true || AiArtistBlocklist.isBlocked(item)) continue
+                        if (known.add(item.mediaId)) {
+                            found.add(item)
+                            taken.add(item.mediaId)
+                        }
+                    }
+                    automixItems.value = automixItems.value.filterNot { it.mediaId in taken }
+                }
                 var attempts = 0
                 while (found.size < missing && attempts < 4) {
                     attempts++
