@@ -2478,11 +2478,11 @@ fun BottomSheetPlayer(
 
                         // Pushes art, title and progress bar down; the 16dp is taken back from the
                         // gap above the play controls, so those stay where they were. It also holds
-                        // "Playing from <list>" when the song was started from a list.
-                        // Sits halfway between the handle and the cover; tapping it opens the list.
+                        // "Playing from <list>" (or "<song> Radio Mix").
+                        // Sits halfway between the handle and the cover; tapping it opens the list page it was started from.
                         val queueTitle by playerConnection.queueTitle.collectAsStateWithLifecycle()
                         val sourceRoute by playerConnection.queueSourceRoute.collectAsStateWithLifecycle()
-                        val playingFrom = queueTitle?.takeIf { showPlayingFrom && it.isNotBlank() && sourceRoute != null }
+                        val playingFrom = queueTitle?.takeIf { showPlayingFrom && it.isNotBlank() }
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier =
@@ -2496,7 +2496,7 @@ fun BottomSheetPlayer(
                                     modifier =
                                         Modifier
                                             .clip(RoundedCornerShape(50))
-                                            .clickable {
+                                            .clickable(enabled = sourceRoute != null) {
                                                 sourceRoute?.let { route ->
                                                     state.collapseSoft()
                                                     navController.navigate(route)

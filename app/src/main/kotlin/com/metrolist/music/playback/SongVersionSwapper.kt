@@ -43,6 +43,8 @@ class SongVersionSwapper(
     /** False while casting or following someone else's Listen Together room. */
     private val canSwap: () -> Boolean,
     private val isDownloaded: (String) -> Boolean,
+    /** Called with the video's id and the song's id right before the queue item is replaced. */
+    private val onSwap: (String, String) -> Unit = { _, _ -> },
 ) {
     private class Lookup(
         val counterpart: SongCounterpart?,
@@ -155,6 +157,7 @@ class SongVersionSwapper(
         if (isCurrent && position > MAX_CURRENT_SWAP_POSITION_MS) return
         val shuffleOrder = shuffledIndices(p)
 
+        onSwap(videoId, replacement.mediaId)
         p.replaceMediaItem(index, replacement)
         // Keep the shuffle order: a replaced item would otherwise land at a random place.
         shuffleOrder?.let { order ->

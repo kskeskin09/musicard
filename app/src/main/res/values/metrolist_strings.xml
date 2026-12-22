@@ -1223,4 +1223,5 @@
     <string name="battery_opt_lyrics_animations">Lyrics animations</string>
     <string name="battery_opt_lyrics_animations_desc">Word animations and glow become plain lyrics</string>
     <string name="queue_mix_title">%1$s Mix</string>
+    <string name="queue_radio_title">%1$s Radio Mix</string>
 </resources>

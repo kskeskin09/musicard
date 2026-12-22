@@ -16,6 +16,7 @@ data class NextResult(
     val relatedEndpoint: BrowseEndpoint? = null,
     val continuation: String?,
     val endpoint: WatchEndpoint, // current or continuation next endpoint
+    val automixStart: Int? = null, // index of the first automix song in items, when the list ran into its automix
 )
 
 object NextPage {

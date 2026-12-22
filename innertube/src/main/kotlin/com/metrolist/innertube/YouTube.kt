@@ -3041,6 +3041,7 @@ object YouTube {
                                     ?.browseEndpoint,
                             currentIndex = currentIndex,
                             endpoint = watchPlaylistEndpoint,
+                            automixStart = songs.size,
                         )
                     }
                 }

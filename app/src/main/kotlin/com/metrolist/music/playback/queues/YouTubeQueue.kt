@@ -8,6 +8,7 @@ package com.metrolist.music.playback.queues
 import androidx.media3.common.MediaItem
 import com.metrolist.innertube.YouTube
 import com.metrolist.innertube.models.WatchEndpoint
+import com.metrolist.innertube.pages.NextResult
 import com.metrolist.music.extensions.toMediaItem
 import com.metrolist.music.models.MediaMetadata
 import kotlinx.coroutines.Dispatchers.IO
@@ -17,6 +18,20 @@ class YouTubeQueue(
     private var endpoint: WatchEndpoint,
     override val preloadItem: MediaMetadata? = null,
 ) : Queue {
+    override val radioSongId: String? =
+        endpoint.playlistId.let { list ->
+            when {
+                list == null -> endpoint.videoId
+                list.startsWith("RDAMVM") -> list.removePrefix("RDAMVM")
+                else -> null
+            }
+        }
+
+    // A playlist opened this way goes on with YouTube Music's automix after its last song.
+    override val suggestedSongIds = HashSet<String>()
+    private val ownSongIds = HashSet<String>()
+    private var inAutomix = false
+
     private var continuation: String? = null
     private var retryCount = 0
     private val maxRetries = 3
@@ -41,6 +56,7 @@ class YouTubeQueue(
             for (attempt in 0..maxRetries) {
                 try {
                     val nextResult = YouTube.next(endpoint, continuation).getOrThrow()
+                    trackSuggestions(nextResult)
                     
                     var items = nextResult.items
                     val relEndpoint = nextResult.relatedEndpoint
@@ -81,6 +97,15 @@ class YouTubeQueue(
         }
     }
 
+    private fun trackSuggestions(result: NextResult) {
+        // In a song's radio every song is a suggestion; there is no list to tell them apart from.
+        if (radioSongId != null) return
+        val ownCount = if (inAutomix) 0 else result.automixStart ?: result.items.size
+        if (result.automixStart != null) inAutomix = true
+        result.items.take(ownCount).forEach { ownSongIds.add(it.id) }
+        result.items.drop(ownCount).forEach { if (it.id !in ownSongIds) suggestedSongIds.add(it.id) }
+    }
+
     override fun hasNextPage(): Boolean = continuation != null
 
     override suspend fun nextPage(): List<MediaItem> {
@@ -90,6 +115,7 @@ class YouTubeQueue(
             for (attempt in 0..maxRetries) {
                 try {
                     val nextResult = YouTube.next(endpoint, continuation).getOrThrow()
+                    trackSuggestions(nextResult)
                     endpoint = nextResult.endpoint
                     continuation = nextResult.continuation
                     retryCount = 0
