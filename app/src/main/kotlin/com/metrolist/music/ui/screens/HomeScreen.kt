@@ -190,6 +190,7 @@ import com.metrolist.music.utils.rememberEnumPreference
 import com.metrolist.music.utils.rememberPreference
 import com.metrolist.music.viewmodels.CommunityPlaylistItem
 import com.metrolist.music.viewmodels.HomeViewModel
+import com.metrolist.music.viewmodels.mixQuickPicks
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -700,6 +701,7 @@ fun HomeScreen(
     val mediaMetadata by playerConnection.mediaMetadata.collectAsStateWithLifecycle()
 
     val quickPicks by viewModel.quickPicks.collectAsStateWithLifecycle()
+    val quickPicksNew by viewModel.quickPicksNew.collectAsStateWithLifecycle()
     val quickPicksOnline by viewModel.quickPicksOnline.collectAsStateWithLifecycle()
     val forgottenFavorites by viewModel.forgottenFavorites.collectAsStateWithLifecycle()
     val albumsForYou by viewModel.albumsForYou.collectAsStateWithLifecycle()
@@ -745,10 +747,10 @@ fun HomeScreen(
             buildRecentCollections(recentEvents, parseRecentPlaylists(recentPlaylistsRaw), savedPlaylists).take(10)
         }
     val recentsLazyGridState = com.metrolist.music.ui.utils.TabStates.grid("home/recentsLazyGridState")
-    // Quick Picks: the speed dial's songs, topped up with the other picks.
+    // Quick Picks: the speed dial's songs topped up with the other picks, every other one a new song.
     val quickPickSongs =
-        remember(speedDialItems, quickPicks, quickPicksOnline, homePage?.sections) {
-            (
+        remember(speedDialItems, quickPicks, quickPicksNew, quickPicksOnline, homePage?.sections) {
+            val familiar =
                 speedDialItems.filterIsInstance<SongItem>() +
                     quickPicks.orEmpty().map { song ->
                         SongItem(
@@ -760,7 +762,7 @@ fun HomeScreen(
                     } +
                     quickPicksOnline +
                     homePage?.sections.orEmpty().flatMap { it.items }.filterIsInstance<SongItem>()
-            ).distinctBy { it.id }.take(HomeRowsCount)
+            mixQuickPicks(familiar, quickPicksNew, HomeRowsCount)
         }
 
     val accountName by viewModel.accountName.collectAsStateWithLifecycle()

@@ -65,6 +65,8 @@ import com.metrolist.innertube.pages.UnavailableSong
 import com.metrolist.innertube.pages.PodcastPage
 import com.metrolist.innertube.pages.RelatedPage
 import com.metrolist.innertube.pages.SearchPage
+import com.metrolist.innertube.pages.lyricsEndpoint
+import com.metrolist.innertube.pages.relatedEndpoint
 import com.metrolist.innertube.pages.SearchResult
 import com.metrolist.innertube.pages.SearchSuggestionPage
 import com.metrolist.innertube.pages.SearchSummary
@@ -3024,21 +3026,13 @@ object YouTube {
                                     ?.tabbedRenderer
                                     ?.watchNextTabbedResultsRenderer
                                     ?.tabs
-                                    ?.getOrNull(
-                                        1,
-                                    )?.tabRenderer
-                                    ?.endpoint
-                                    ?.browseEndpoint,
+                                    ?.lyricsEndpoint(),
                             relatedEndpoint =
                                 response.contents.singleColumnMusicWatchNextResultsRenderer
                                     ?.tabbedRenderer
                                     ?.watchNextTabbedResultsRenderer
                                     ?.tabs
-                                    ?.getOrNull(
-                                        2,
-                                    )?.tabRenderer
-                                    ?.endpoint
-                                    ?.browseEndpoint,
+                                    ?.relatedEndpoint(),
                             currentIndex = currentIndex,
                             endpoint = watchPlaylistEndpoint,
                         )
@@ -3053,21 +3047,13 @@ object YouTube {
                         ?.tabbedRenderer
                         ?.watchNextTabbedResultsRenderer
                         ?.tabs
-                        ?.getOrNull(
-                            1,
-                        )?.tabRenderer
-                        ?.endpoint
-                        ?.browseEndpoint,
+                        ?.lyricsEndpoint(),
                 relatedEndpoint =
                     response.contents.singleColumnMusicWatchNextResultsRenderer
                         ?.tabbedRenderer
                         ?.watchNextTabbedResultsRenderer
                         ?.tabs
-                        ?.getOrNull(
-                            2,
-                        )?.tabRenderer
-                        ?.endpoint
-                        ?.browseEndpoint,
+                        ?.relatedEndpoint(),
                 continuation = playlistPanelRenderer.continuations?.getContinuation(),
                 endpoint = endpoint,
             )
@@ -3093,8 +3079,16 @@ object YouTube {
             val albums = mutableListOf<AlbumItem>()
             val artists = mutableListOf<ArtistItem>()
             val playlists = mutableListOf<PlaylistItem>()
+            // The first songs shelf is "You might also like". A second one, "Other performances", holds
+            // covers and live versions of the same song, which are not recommendations.
+            var songsShelfRead = false
             response.contents?.sectionListRenderer?.contents?.forEach { sectionContent ->
-                sectionContent.musicCarouselShelfRenderer?.contents?.forEach { content ->
+                val shelf = sectionContent.musicCarouselShelfRenderer?.contents.orEmpty()
+                if (shelf.any { it.musicResponsiveListItemRenderer != null }) {
+                    if (songsShelfRead) return@forEach
+                    songsShelfRead = true
+                }
+                shelf.forEach { content ->
                     when (
                         val item =
                             content.musicResponsiveListItemRenderer?.let(RelatedPage.Companion::fromMusicResponsiveListItemRenderer)
