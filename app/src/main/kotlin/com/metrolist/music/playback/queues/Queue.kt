@@ -18,6 +18,12 @@ interface Queue {
 
     suspend fun nextPage(): List<MediaItem>
 
+    /** The song this queue is a radio of, when it is one. */
+    val radioSongId: String? get() = null
+
+    /** Ids, among the songs handed out so far, that YouTube Music added after the list's own songs. */
+    val suggestedSongIds: Set<String> get() = emptySet()
+
     data class Status(
         val title: String?,
         val items: List<MediaItem>,

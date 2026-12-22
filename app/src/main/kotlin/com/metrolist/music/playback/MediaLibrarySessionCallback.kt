@@ -876,7 +876,7 @@ constructor(
 
                         if (radioStatus != null && radioStatus.items.isNotEmpty()) {
                             withContext(Dispatchers.Main) {
-                                service.adoptQueue(radioQueue, radioStatus.title, radioStatus.items.size) //Used to make the radio queue load more songs when near the end
+                                service.adoptQueue(radioQueue, radioStatus.title) //Used to make the radio queue load more songs when near the end
                             }
                             return@future MediaItemsWithStartPosition(
                                 radioStatus.items,

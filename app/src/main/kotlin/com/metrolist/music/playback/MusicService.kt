@@ -356,15 +356,37 @@ class MusicService :
     private var currentQueue: Queue = EmptyQueue
     var queueTitle: String? = null
 
-    // Ids of the suggested songs that were added after the list itself ran out.
+    // Ids of the suggested songs that come after the list itself ran out. Songs the user adds
+    // while the list plays are not in here: they still count as playing from the list.
     private val automixSongIds = HashSet<String>()
 
     /** The list's name, or "<name> Mix" while one of the songs suggested after its end is playing. */
     val displayQueueTitle: String?
         get() {
             val title = queueTitle?.takeIf { it.isNotBlank() } ?: return queueTitle
+            // A song radio is a mix from its first song on, also when more suggestions follow it.
+            if (title.endsWith(getString(R.string.queue_radio_title, ""))) return title
             return if (player.currentMediaItem?.mediaId in automixSongIds) getString(R.string.queue_mix_title, title) else title
         }
+
+    /** "<song> Radio Mix" when [queue] is the radio of one song, else null. */
+    private fun radioTitle(
+        queue: Queue,
+        items: List<MediaItem> = emptyList(),
+    ): String? {
+        val songId = queue.radioSongId ?: return null
+        if (queue.preloadItem?.isEpisode == true) return null
+        val song = queue.preloadItem ?: items.firstOrNull { it.mediaId == songId }?.metadata ?: return null
+        return getString(R.string.queue_radio_title, song.title)
+    }
+
+    /** Remembers which of [items], just fetched from [queue], are suggestions and not the list's own songs. */
+    private fun markSuggestions(
+        queue: Queue,
+        items: List<MediaItem>,
+    ) {
+        items.forEach { if (it.mediaId in queue.suggestedSongIds) automixSongIds.add(it.mediaId) }
+    }
 
     val currentMediaMetadata = MutableStateFlow<com.metrolist.music.models.MediaMetadata?>(null)
 
@@ -523,9 +545,6 @@ class MusicService :
 
     val automixItems = MutableStateFlow<List<MediaItem>>(emptyList())
 
-    // Tracks the original queue size to distinguish original items from auto-added ones
-    private var originalQueueSize: Int = 0
-
     private var consecutivePlaybackErr = 0
     private var retryJob: Job? = null
     private var retryCount = 0
@@ -552,7 +571,7 @@ class MusicService :
     @Volatile
     private var cachedHideVideoSongs = false
     @Volatile
-    private var cachedShufflePlaylistFirst = false
+    private var cachedShufflePlaylistFirst = true
     @Volatile
     private var cachedAutoLoadMore = true
 
@@ -1289,7 +1308,7 @@ class MusicService :
             dataStore.data.map { it[HideVideoSongsKey] ?: false }.distinctUntilChanged().collect { cachedHideVideoSongs = it }
         }
         scope.launch {
-            dataStore.data.map { it[ShufflePlaylistFirstKey] ?: false }.distinctUntilChanged().collect { cachedShufflePlaylistFirst = it }
+            dataStore.data.map { it[ShufflePlaylistFirstKey] ?: true }.distinctUntilChanged().collect { cachedShufflePlaylistFirst = it }
         }
         scope.launch {
             dataStore.data.map { it[AutoLoadMoreKey] ?: true }.distinctUntilChanged().collect { cachedAutoLoadMore = it }
@@ -1306,6 +1325,7 @@ class MusicService :
                 }.onSuccess { queue ->
                     runCatching {
                         val restoredQueue = queue.toQueue()
+                        val restoredSuggestions = readPersistedSuggestions()
                         scope.launch {
                             playerInitialized.first { it }
                             if (isActive) {
@@ -1313,6 +1333,7 @@ class MusicService :
                                     queue = restoredQueue,
                                     playWhenReady = false,
                                     restoringQueue = true,
+                                    restoredSuggestions = restoredSuggestions,
                                 )
                             }
                         }
@@ -1623,9 +1644,16 @@ class MusicService :
     private fun clearPersistedQueueFiles() {
         runCatching { filesDir.resolve(PERSISTENT_QUEUE_FILE).delete() }
         runCatching { filesDir.resolve(PERSISTENT_AUTOMIX_FILE).delete() }
+        runCatching { filesDir.resolve(PERSISTENT_SUGGESTIONS_FILE).delete() }
         runCatching { filesDir.resolve(PERSISTENT_PLAYER_STATE_FILE).delete() }
         lastSavedPlayerState = null
     }
+
+    /** The ids in the saved queue that were suggestions, so "<list> Mix" survives a restart. */
+    private fun readPersistedSuggestions(): Set<String> =
+        runCatching {
+            filesDir.resolve(PERSISTENT_SUGGESTIONS_FILE).takeIf { it.exists() }?.readLines()?.toSet()
+        }.getOrNull().orEmpty()
 
     private fun waitOnNetworkError() {
         if (waitingForNetworkConnection.value) return
@@ -2047,6 +2075,7 @@ class MusicService :
         queue: Queue,
         playWhenReady: Boolean = true,
         restoringQueue: Boolean = false,
+        restoredSuggestions: Set<String> = emptySet(),
     ) {
         if (taskCleared) return
         if (!playerInitialized.value) {
@@ -2068,9 +2097,10 @@ class MusicService :
         }
 
         currentQueue = queue
-        queueTitle = null
+        queueTitle = radioTitle(queue)
         playedLog.clear()
         automixSongIds.clear()
+        automixSongIds.addAll(restoredSuggestions)
         if (!restoringQueue) {
             // Suggestions belong to the list they were fetched for.
             automixJob?.cancel()
@@ -2080,7 +2110,6 @@ class MusicService :
         if (!persistShuffleAcrossQueues && !restoringQueue) {
             player.shuffleModeEnabled = false
         }
-        originalQueueSize = 0
         loadingQueue = queue
         if (queue.preloadItem != null) {
             player.setMediaItem(queue.preloadItem!!.toMediaItem())
@@ -2096,12 +2125,9 @@ class MusicService :
                         .filterVideoSongs(dataStore.get(HideVideoSongsKey, false))
                 }
             if (queue.preloadItem != null && player.playbackState == STATE_IDLE) return@launch
-            if (initialStatus.title != null) {
-                queueTitle = initialStatus.title
-            }
+            (radioTitle(queue, initialStatus.items) ?: initialStatus.title)?.let { queueTitle = it }
             if (initialStatus.items.isEmpty()) return@launch
-            // Track original queue size for shuffle playlist first feature
-            originalQueueSize = initialStatus.items.size
+            markSuggestions(queue, initialStatus.items)
             if (queue.preloadItem != null) {
                 player.addMediaItems(
                     0,
@@ -2130,7 +2156,7 @@ class MusicService :
             }
 
             if (player.shuffleModeEnabled) {
-                val shufflePlaylistFirst = dataStore.get(ShufflePlaylistFirstKey, false)
+                val shufflePlaylistFirst = dataStore.get(ShufflePlaylistFirstKey, true)
                 applyShuffleOrder(player.currentMediaItemIndex, player.mediaItemCount, shufflePlaylistFirst)
             }
         }
@@ -2144,10 +2170,10 @@ class MusicService :
         }
     }
 
-    fun adoptQueue(queue: Queue, title: String? = null, initialQueueSize: Int = 0) {
+    fun adoptQueue(queue: Queue, title: String? = null) {
         currentQueue = queue
-        queueTitle = title
-        originalQueueSize = initialQueueSize
+        queueTitle = radioTitle(queue) ?: title
+        automixSongIds.clear()
     }
 
     fun startRadioSeamlessly() {
@@ -2183,9 +2209,7 @@ class MusicService :
                             .filterVideoSongs(dataStore.get(HideVideoSongsKey, false))
                     }
 
-                if (initialStatus.title != null) {
-                    queueTitle = initialStatus.title
-                }
+                queueTitle = getString(R.string.queue_radio_title, currentMediaMetadata.title)
 
                 val radioItems =
                     initialStatus.items.filter { item ->
@@ -2202,7 +2226,7 @@ class MusicService :
 
                     player.addMediaItems(currentIndex + 1, radioItems)
                     if (player.shuffleModeEnabled) {
-                        val shufflePlaylistFirst = dataStore.get(ShufflePlaylistFirstKey, false)
+                        val shufflePlaylistFirst = dataStore.get(ShufflePlaylistFirstKey, true)
                         applyShuffleOrder(player.currentMediaItemIndex, player.mediaItemCount, shufflePlaylistFirst, played)
                     }
                     showRadioStartedToast()
@@ -2230,6 +2254,7 @@ class MusicService :
                                     .filterVideoSongs(cachedHideVideoSongs)
 
                             if (radioItems.isNotEmpty()) {
+                                queueTitle = getString(R.string.queue_radio_title, currentMediaMetadata.title)
                                 val itemCount = player.mediaItemCount
                                 val played = shuffleKeep()
                                 if (itemCount > currentIndex + 1) {
@@ -2331,7 +2356,6 @@ class MusicService :
             automixItems.value.toMutableList().apply {
                 removeAt(position)
             }
-        automixSongIds.add(item.mediaId)
         playNext(listOf(item))
     }
 
@@ -2366,6 +2390,11 @@ class MusicService :
                 player.removeMediaItem(index)
             }
         }
+
+        // Songs put right after a song of the list are still "playing from" the list; put among the
+        // suggestions after its end, they belong to its mix.
+        val inMix = player.currentMediaItem?.mediaId in automixSongIds
+        items.forEach { if (inMix) automixSongIds.add(it.mediaId) else automixSongIds.remove(it.mediaId) }
 
         val insertIndex = player.currentMediaItemIndex + 1
         val shuffleEnabled = player.shuffleModeEnabled
@@ -2450,10 +2479,14 @@ class MusicService :
             }
         }
 
+        // The end of the queue is already the mix when suggestions were added before.
+        val lastId = if (player.mediaItemCount > 0) player.getMediaItemAt(player.mediaItemCount - 1).mediaId else null
+        if (lastId in automixSongIds) items.forEach { automixSongIds.add(it.mediaId) }
+
         val played = shuffleKeep()
         player.addMediaItems(items)
         if (player.shuffleModeEnabled) {
-            val shufflePlaylistFirst = dataStore.get(ShufflePlaylistFirstKey, false)
+            val shufflePlaylistFirst = dataStore.get(ShufflePlaylistFirstKey, true)
             applyShuffleOrder(player.currentMediaItemIndex, player.mediaItemCount, shufflePlaylistFirst, played)
         }
         player.prepare()
@@ -2608,6 +2641,7 @@ class MusicService :
             isDownloaded = { id ->
                 downloadUtil.downloads.value[id]?.state == androidx.media3.exoplayer.offline.Download.STATE_COMPLETED
             },
+            onSwap = { oldId, newId -> if (oldId in automixSongIds) automixSongIds.add(newId) },
         )
     }
 
@@ -3108,20 +3142,23 @@ class MusicService :
 
         if (cachedAutoLoadMore &&
             reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT &&
-            player.mediaItemCount - player.currentMediaItemIndex <= 5 &&
+            // With shuffle on, the place in the list says nothing about how many songs are left.
+            (player.mediaItemCount - player.currentMediaItemIndex <= 5 || upcomingSongCount(5) < 5) &&
             currentQueue.hasNextPage() &&
             !(cachedDisableLoadMoreWhenRepeatAll && player.repeatMode == REPEAT_MODE_ALL)
         ) {
+            val queue = currentQueue
             scope.launch(SilentHandler) {
                 val mediaItems =
                     withContext(Dispatchers.IO) {
-                        currentQueue
+                        queue
                             .nextPage()
                             .filterExplicit(cachedHideExplicit)
-                            .let { items -> if (currentQueue is YouTubeQueue) items.filterNot { AiArtistBlocklist.isBlocked(it) } else items }
+                            .let { items -> if (queue is YouTubeQueue) items.filterNot { AiArtistBlocklist.isBlocked(it) } else items }
                             .filterVideoSongs(cachedHideVideoSongs)
                     }
-                if (player.playbackState != STATE_IDLE && mediaItems.isNotEmpty()) {
+                if (currentQueue === queue && player.playbackState != STATE_IDLE && mediaItems.isNotEmpty()) {
+                    markSuggestions(queue, mediaItems)
                     val played = shuffleKeep()
                     player.addMediaItems(mediaItems)
                     if (player.shuffleModeEnabled) {
@@ -3357,7 +3394,7 @@ class MusicService :
         if (shuffleModeEnabled) {
             if (player.mediaItemCount == 0) return
 
-            val shufflePlaylistFirst = dataStore.get(ShufflePlaylistFirstKey, false)
+            val shufflePlaylistFirst = dataStore.get(ShufflePlaylistFirstKey, true)
             val currentIndex = player.currentMediaItemIndex
             val totalCount = player.mediaItemCount
 
@@ -3474,39 +3511,11 @@ class MusicService :
         shufflePlaylistFirst: Boolean,
         finish: (IntArray) -> IntArray,
     ) {
-
-        if (shufflePlaylistFirst && originalQueueSize > 0 && originalQueueSize < totalCount) {
-            // Shuffle original items and added items separately
-            val originalIndices = (0 until originalQueueSize).filter { it != currentIndex }.toMutableList()
-            val addedIndices = (originalQueueSize until totalCount).filter { it != currentIndex }.toMutableList()
-
-            originalIndices.shuffle()
-            addedIndices.shuffle()
-
-            val shuffledIndices = IntArray(totalCount)
-            var pos = 0
-            shuffledIndices[pos++] = currentIndex
-
-            if (currentIndex < originalQueueSize) {
-                originalIndices.forEach { shuffledIndices[pos++] = it }
-                addedIndices.forEach { shuffledIndices[pos++] = it }
-            } else {
-                (0 until originalQueueSize).shuffled().forEach { shuffledIndices[pos++] = it }
-                addedIndices.forEach { shuffledIndices[pos++] = it }
+        val order =
+            shuffledPlayOrder(currentIndex, totalCount) { index ->
+                shufflePlaylistFirst && player.getMediaItemAt(index).mediaId in automixSongIds
             }
-            player.setShuffleOrder(DefaultShuffleOrder(finish(shuffledIndices), System.currentTimeMillis()))
-        } else {
-            val shuffledIndices = IntArray(totalCount) { it }
-            shuffledIndices.shuffle()
-            // Ensure current item is first in the shuffle order
-            val currentItemIndexInShuffled = shuffledIndices.indexOf(currentIndex)
-            if (currentItemIndexInShuffled != -1) { // Should always be true if totalCount > 0
-                val temp = shuffledIndices[0]
-                shuffledIndices[0] = shuffledIndices[currentItemIndexInShuffled]
-                shuffledIndices[currentItemIndexInShuffled] = temp
-            }
-            player.setShuffleOrder(DefaultShuffleOrder(finish(shuffledIndices), System.currentTimeMillis()))
-        }
+        player.setShuffleOrder(DefaultShuffleOrder(finish(order), System.currentTimeMillis()))
     }
 
     override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
@@ -4918,6 +4927,13 @@ class MusicService :
             }
 
             runCatching {
+                val suggestions = player.mediaItems.map { it.mediaId }.filter { it in automixSongIds }
+                filesDir.resolve(PERSISTENT_SUGGESTIONS_FILE).writeText(suggestions.joinToString("\n"))
+            }.onFailure {
+                Timber.tag(TAG).e(it, "Failed to save the suggested songs of the queue")
+            }
+
+            runCatching {
                 filesDir.resolve(PERSISTENT_AUTOMIX_FILE).outputStream().use { fos ->
                     ObjectOutputStream(fos).use { oos ->
                         oos.writeObject(persistAutomix)
@@ -5887,6 +5903,7 @@ class MusicService :
         const val CHUNK_LENGTH = 512 * 1024L
         const val PERSISTENT_QUEUE_FILE = "persistent_queue.data"
         const val PERSISTENT_AUTOMIX_FILE = "persistent_automix.data"
+        const val PERSISTENT_SUGGESTIONS_FILE = "persistent_suggestions.txt"
         const val PERSISTENT_PLAYER_STATE_FILE = "persistent_player_state.data"
         const val MAX_CONSECUTIVE_ERR = 5
         const val MAX_RETRY_COUNT = 10

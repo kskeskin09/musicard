@@ -24,6 +24,9 @@ class YouTubeAlbumRadio(
         )
 
     private var albumSongCount = 0
+    // Every page after the album itself is YouTube Music's radio for it.
+    override val suggestedSongIds = HashSet<String>()
+
     private var continuation: String? = null
     private var firstTimeLoaded: Boolean = false
 
@@ -47,6 +50,6 @@ class YouTubeAlbumRadio(
             nextResult.items.subList(albumSongCount, nextResult.items.size).map { it.toMediaItem() }
         } else {
             nextResult.items.map { it.toMediaItem() }
-        }
+        }.also { page -> page.forEach { suggestedSongIds.add(it.mediaId) } }
     }
 }

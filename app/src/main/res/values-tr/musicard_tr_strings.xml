@@ -161,4 +161,5 @@
     <string name="prefer_official_songs">Videolar yerine şarkıları tercih et</string>
     <string name="prefer_official_songs_desc">En iyi sonuç bir video olduğunda, şarkının resmi sürümünü göster</string>
     <string name="queue_mix_title">%1$s Mix</string>
+    <string name="queue_radio_title">%1$s Radio Mix</string>
 </resources>
