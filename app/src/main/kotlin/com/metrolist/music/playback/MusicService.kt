@@ -56,15 +56,16 @@ import androidx.media3.common.Timeline
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR
 import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.okhttp.OkHttpDataSource
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.PlayerMessage
@@ -577,6 +578,28 @@ class MusicService :
 
     // URL cache for stream URLs - class-level so it can be invalidated on errors
     private val songUrlCache = StreamUrlCache()
+
+    private val stallTracker = StallTracker()
+
+    // Bytes received for streams, to tell a slow connection from a dead stream.
+    private val streamBytesReceived = java.util.concurrent.atomic.AtomicLong()
+    private val streamTransferListener =
+        object : TransferListener {
+            override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+
+            override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+
+            override fun onBytesTransferred(
+                source: DataSource,
+                dataSpec: DataSpec,
+                isNetwork: Boolean,
+                bytesTransferred: Int,
+            ) {
+                if (isNetwork) streamBytesReceived.addAndGet(bytesTransferred.toLong())
+            }
+
+            override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+        }
 
     // Tracks mediaIds for which a recoverSong() coroutine is currently in flight.
     //
@@ -1465,15 +1488,7 @@ class MusicService :
                     createMediaSourceFactory(normalizationProcessor) { createdPlayer },
                 )
                 .setRenderersFactory(createRenderersFactory(normalizationProcessor, eqProcessor, silenceProcessor, useAudioTrackPlaybackParams))
-                .setLoadControl(
-                    // Start playback once ~750ms is buffered (media3's default is 1000ms) so first
-                    // audio is audible a touch sooner. min/max/after-rebuffer match the media3 1.x
-                    // defaults (50s / 50s / 2000ms) so buffering and post-stall recovery are unchanged.
-                    DefaultLoadControl
-                        .Builder()
-                        .setBufferDurationsMs(50_000, 50_000, 750, 2_000)
-                        .build(),
-                )
+                .setLoadControl(MusicLoadControl(stallTracker) { connectivityManager.isActiveNetworkMetered })
                 .setHandleAudioBecomingNoisy(true)
                 .setWakeMode(C.WAKE_MODE_NETWORK)
                 .setAudioAttributes(
@@ -1683,8 +1698,7 @@ class MusicService :
         retryJob?.cancel()
         retryJob =
             scope.launch {
-                // Exponential backoff: 3s, 6s, 12s, 24s... max 30s
-                val delayMs = minOf(3000L * (1 shl retryCount), 30000L)
+                val delayMs = networkRetryDelayMs(retryCount)
                 Timber.tag(TAG).d("Waiting ${delayMs}ms before retry attempt ${retryCount + 1}/$MAX_RETRY_COUNT")
                 delay(delayMs)
 
@@ -2870,6 +2884,10 @@ class MusicService :
                 if (gain != null) {
                     processor.setNextSongGain(gain)
                     armedNextSongMediaId = mediaId
+                } else if (armedNextSongMediaId != null && armedNextSongMediaId != mediaId) {
+                    // The queue changed after another song was loaded ahead.
+                    armedNextSongMediaId = null
+                    processor.clearNextSongGain()
                 }
             }
             return@runBlocking
@@ -3080,6 +3098,7 @@ class MusicService :
         }
         newMediaId?.let { playedLog.remove(it) }
         lastTransitionedMediaId = newMediaId
+        newMediaId?.let(songUrlCache::clientName)?.let { currentStreamClient.value = it }
         initialBufferRecoveryJob?.cancel()
         initialBufferRecoveryJob = null
         initialBufferRecoveryAttemptedMediaId = null
@@ -3292,7 +3311,12 @@ class MusicService :
 
         initialBufferRecoveryJob =
             scope.launch {
-                delay(INITIAL_BUFFER_RECOVERY_DELAY_MS)
+                // While audio keeps arriving the connection is only slow: starting over would throw
+                // away what is already here. Only a stream that sends nothing is replaced.
+                do {
+                    val receivedBefore = streamBytesReceived.get()
+                    delay(INITIAL_BUFFER_RECOVERY_DELAY_MS)
+                } while (streamBytesReceived.get() > receivedBefore)
                 if (player.playbackState != Player.STATE_BUFFERING ||
                     !player.playWhenReady ||
                     player.currentPosition >= INITIAL_BUFFER_RECOVERY_POSITION_MS ||
@@ -3674,6 +3698,7 @@ class MusicService :
         // (backing off, and resuming on reconnect) instead of counting it toward the skip limit.
         if (isConnectionProblem(error)) {
             Timber.tag(TAG).d("Connection problem (connected=${isNetworkConnected.value}), retrying the same song")
+            stallTracker.onConnectionError()
             waitOnNetworkError()
             return
         }
@@ -4144,7 +4169,7 @@ class MusicService :
                                                 .build()
                                         } ?: response.request
                                     }.build(),
-                            ),
+                            ).setTransferListener(streamTransferListener),
                         ),
                     ),
             ).setCacheWriteDataSinkFactory(null)
@@ -4605,7 +4630,7 @@ class MusicService :
 
                 songUrlCache[mediaId]?.let { cachedStream ->
                     recoverSongDeduped(mediaId)
-                    currentStreamClient.value = cachedStream.clientName
+                    showStreamClient(mediaId, cachedStream.clientName)
                     return@Factory dataSpec.withResolvedStream(cachedStream)
                 }
             } else {
@@ -4613,13 +4638,21 @@ class MusicService :
             }
 
             val cacheGeneration = songUrlCache.generation(mediaId)
-            Timber.tag(TAG).i("FETCHING STREAM: $mediaId | quality=$audioQuality")
+            // Playback keeps stalling: take the light stream for songs not started yet. A partly
+            // stored song keeps its quality, because two formats can't be mixed in one file.
+            val streamQuality =
+                if (dataSpec.position == 0L && stallTracker.isStallingRepeatedly() && !isSongCached(mediaId)) {
+                    com.metrolist.music.constants.AudioQuality.LOW
+                } else {
+                    audioQuality
+                }
+            Timber.tag(TAG).i("FETCHING STREAM: $mediaId | quality=$streamQuality")
             val playbackData =
                 runBlocking(Dispatchers.IO) {
                     val song = database.songEntity(mediaId)
                     InnerTubeXPlayer.playerResponseForPlayback(
                         mediaId,
-                        audioQuality = audioQuality,
+                        audioQuality = streamQuality,
                         connectivityManager = connectivityManager,
                         contentHints = ContentHints(
                             isExplicit = song?.explicit,
@@ -4693,6 +4726,12 @@ class MusicService :
                     perceptualLoudnessDb = perceptualLoudnessDb,
                 )
 
+                // Stored pieces of another format (e.g. the light one picked during stalls) can't be
+                // continued with this stream.
+                if (dataSpec.position == 0L && storedFormat != null && storedFormat.itag != format.itag) {
+                    removeSongFromCache(mediaId)
+                }
+
                 format.contentLength?.let { contentLength ->
                     database.query {
                         upsert(
@@ -4722,9 +4761,13 @@ class MusicService :
                     Timber.tag(TAG).d("Cleared bypass cache flag for $mediaId after fresh fetch")
                 }
 
-                val streamUrl = nonNullPlayback.streamUrl
-                currentStreamClient.value = nonNullPlayback.streamClient
-
+                showStreamClient(mediaId, nonNullPlayback.streamClient)
+                val streamUrl =
+                    if (nonNullPlayback.requireBoundedRange || nonNullPlayback.useRangeChunks) {
+                        nonNullPlayback.streamUrl // already requested in bounded pieces
+                    } else {
+                        fullSpeedStreamUrl(nonNullPlayback.streamUrl, nonNullPlayback.format.contentLength)
+                    }
                 songUrlCache.put(
                     mediaId = mediaId,
                     url = streamUrl,
@@ -4760,7 +4803,16 @@ class MusicService :
             ExtractorsFactory {
                 arrayOf(MatroskaExtractor(), FragmentedMp4Extractor(), Mp4Extractor())
             },
-        )
+        ).setLoadErrorHandlingPolicy(MusicLoadErrorPolicy())
+
+    /** Songs are loaded ahead, so only the playing song's client is shown. */
+    private fun showStreamClient(
+        mediaId: String,
+        clientName: String,
+    ) {
+        val playingId = currentMediaMetadata.value?.id
+        if (playingId == null || playingId == mediaId) currentStreamClient.value = clientName
+    }
 
     private fun createRenderersFactory(
         normalizationProcessor: VolumeNormalizationAudioProcessor,
@@ -5906,7 +5958,7 @@ class MusicService :
         const val PERSISTENT_SUGGESTIONS_FILE = "persistent_suggestions.txt"
         const val PERSISTENT_PLAYER_STATE_FILE = "persistent_player_state.data"
         const val MAX_CONSECUTIVE_ERR = 5
-        const val MAX_RETRY_COUNT = 10
+        const val MAX_RETRY_COUNT = 12
 
         private const val INITIAL_BUFFER_RECOVERY_DELAY_MS = 15_000L
         private const val INITIAL_BUFFER_RECOVERY_POSITION_MS = 5_000L

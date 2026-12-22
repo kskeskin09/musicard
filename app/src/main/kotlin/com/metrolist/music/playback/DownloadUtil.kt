@@ -232,14 +232,7 @@ constructor(
                 upsert(updatedSong)
             }
 
-            // googlevideo throttles unbounded requests to roughly playback speed; a range param covering
-            // the whole file lets the download run at full speed.
-            val streamUrl =
-                if (actualContentLength != null && "&range=" !in playbackData.streamUrl) {
-                    "${playbackData.streamUrl}&range=0-${actualContentLength - 1}"
-                } else {
-                    playbackData.streamUrl
-                }
+            val streamUrl = fullSpeedStreamUrl(playbackData.streamUrl, actualContentLength)
 
             songUrlCache.put(
                 mediaId = mediaId,

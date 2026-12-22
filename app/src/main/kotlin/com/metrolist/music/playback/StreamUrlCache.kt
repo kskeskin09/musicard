@@ -34,6 +34,21 @@ internal fun DataSpec.withResolvedStream(stream: CachedStreamUrl): DataSpec {
     return resolved.subrange(0, boundedLength)
 }
 
+/**
+ * YouTube sends a plain "give me the file" request at little more than playback speed, so no
+ * reserve builds up and a short dip in the connection is heard. Naming the whole file as a range
+ * gets it at full speed (measured 2026-12-22: 31 KB/s without, several MB/s with).
+ */
+internal fun fullSpeedStreamUrl(
+    url: String,
+    contentLength: Long?,
+): String =
+    if (contentLength != null && contentLength > 0L && "&range=" !in url) {
+        "$url&range=0-${contentLength - 1}"
+    } else {
+        url
+    }
+
 internal class StreamUrlCache(
     private val maxEntries: Int = 500,
     private val currentTimeMillis: () -> Long = System::currentTimeMillis,
