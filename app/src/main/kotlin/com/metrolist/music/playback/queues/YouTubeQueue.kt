@@ -43,6 +43,9 @@ class YouTubeQueue(
             var lastException: Throwable? = null
 
             if (endpoint.videoId != null && endpoint.playlistId == null) {
+                // A single song: ask the way YouTube Music itself does, so its own autoplay
+                // ("Up next" automix) follows the song. Older plain radio is the fallback.
+                autoplayFor(endpoint)?.let { return@withContext it }
                 endpoint = WatchEndpoint(
                     videoId = endpoint.videoId,
                     playlistId = "RDAMVM${endpoint.videoId}"
@@ -76,11 +79,7 @@ class YouTubeQueue(
                     endpoint = nextResult.endpoint
                     continuation = nextResult.continuation
                     retryCount = 0
-                    return@withContext Queue.Status(
-                        title = nextResult.title,
-                        items = items.map { it.toMediaItem() },
-                        mediaItemIndex = nextResult.currentIndex ?: 0,
-                    )
+                    return@withContext distinctStatus(nextResult.title, items, nextResult.currentIndex ?: 0)
                 } catch (e: Exception) {
                     lastException = e
                     if (
@@ -104,6 +103,39 @@ class YouTubeQueue(
         if (result.automixStart != null) inAutomix = true
         result.items.take(ownCount).forEach { ownSongIds.add(it.id) }
         result.items.drop(ownCount).forEach { if (it.id !in ownSongIds) suggestedSongIds.add(it.id) }
+    }
+
+    /**
+     * YouTube Music's autoplay for one song: the song's watch page names an automix playlist
+     * (with its own params), which [YouTube.next] follows. Null when there is none, or it is empty.
+     */
+    private suspend fun autoplayFor(song: WatchEndpoint): Queue.Status? {
+        val result =
+            try {
+                YouTube.next(song).getOrThrow()
+            } catch (e: Exception) {
+                return null
+            }
+        if (result.items.distinctBy { it.id }.size <= 1) return null
+        endpoint = result.endpoint
+        continuation = result.continuation
+        retryCount = 0
+        return distinctStatus(result.title, result.items, result.currentIndex ?: 0)
+    }
+
+    /** Drops repeats (the automix can start with the tapped song again), keeping the selected one. */
+    private fun distinctStatus(
+        title: String?,
+        items: List<com.metrolist.innertube.models.SongItem>,
+        index: Int,
+    ): Queue.Status {
+        val selectedId = items.getOrNull(index)?.id
+        val unique = items.distinctBy { it.id }
+        return Queue.Status(
+            title = title,
+            items = unique.map { it.toMediaItem() },
+            mediaItemIndex = unique.indexOfFirst { it.id == selectedId }.coerceAtLeast(0),
+        )
     }
 
     override fun hasNextPage(): Boolean = continuation != null
