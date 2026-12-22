@@ -16,7 +16,6 @@ import com.metrolist.innertube.models.PlaylistItem
 import com.metrolist.innertube.models.SongItem
 import kotlinx.coroutines.flow.combine
 import com.metrolist.innertube.models.WatchEndpoint
-import com.metrolist.innertube.models.BrowseEndpoint
 import com.metrolist.innertube.models.YTItem
 import com.metrolist.innertube.models.filterExplicit
 import com.metrolist.innertube.models.filterVideoSongs
@@ -67,7 +66,6 @@ import kotlin.random.Random
 data class DailyDiscoverItem(
     val seed: Song,
     val recommendation: YTItem,
-    val relatedEndpoint: BrowseEndpoint?
 )
 
 /** One of the user's artists, shown as a big card with a few of their top songs. */
@@ -86,6 +84,20 @@ data class CommunityPlaylistItem(
     val playlist: PlaylistItem,
     val songs: List<SongItem>
 )
+
+/** Alternates [familiar] songs with [new] ones, so suggestions show up among the first rows. */
+internal fun mixQuickPicks(
+    familiar: List<SongItem>,
+    new: List<SongItem>,
+    limit: Int,
+): List<SongItem> {
+    val mixed = mutableListOf<SongItem>()
+    for (i in 0 until maxOf(familiar.size, new.size)) {
+        familiar.getOrNull(i)?.let { mixed += it }
+        new.getOrNull(i)?.let { mixed += it }
+    }
+    return mixed.distinctBy { it.id }.take(limit)
+}
 
 internal fun buildSpeedDialItems(
     pinned: List<YTItem>,
@@ -114,6 +126,9 @@ class HomeViewModel @Inject constructor(
     // (fresh install or after a reset). Kept between refreshes so the section doesn't vanish
     // when a single request comes back without songs.
     val quickPicksOnline = MutableStateFlow<List<SongItem>>(emptyList())
+
+    /** Never played songs like the ones the user plays most and last, mixed into Quick picks. */
+    val quickPicksNew = MutableStateFlow<List<SongItem>>(emptyList())
     val dailyDiscover = MutableStateFlow<List<DailyDiscoverItem>?>(null)
     val forgottenFavorites = MutableStateFlow<List<Song>?>(null)
 
@@ -290,9 +305,61 @@ class HomeViewModel @Inject constructor(
     val accountName = MutableStateFlow("Guest")
     val accountImageUrl = MutableStateFlow<String?>(null)
 
-    private suspend fun getDailyDiscover() {
+    /**
+     * Songs YouTube Music suggests next to [songId] ("You might also like"), or its radio when the
+     * song has no such page (common for videos and small artists).
+     */
+    private suspend fun getSimilarSongs(songId: String): List<SongItem> {
+        val next = YouTube.next(WatchEndpoint(videoId = songId)).getOrNull() ?: return emptyList()
+        return next.relatedEndpoint
+            ?.let { YouTube.related(it).getOrNull()?.songs }
+            .orEmpty()
+            .ifEmpty { next.items }
+            .filter { it.id != songId }
+    }
+
+    /**
+     * Never played songs like [seeds]: one from each seed in turn, so no single seed fills the list.
+     */
+    private suspend fun getUnplayedSimilarSongs(
+        seeds: List<Song>,
+        limit: Int,
+        exclude: Set<String> = emptySet(),
+    ): List<SongItem> {
+        val hideExplicit = context.dataStore.get(HideExplicitKey, false)
         val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
-        val likedSongs = database.likedSongsByCreateDateAsc().first()
+        val found =
+            coroutineScope {
+                seeds
+                    .map { seed -> async(Dispatchers.IO) { getSimilarSongs(seed.id).shuffled() } }
+                    .map { it.await() }
+            }
+        val mixed = mutableListOf<SongItem>()
+        val longest = found.maxOfOrNull { it.size } ?: 0
+        for (i in 0 until longest) found.forEach { list -> list.getOrNull(i)?.let { mixed += it } }
+        val skip = exclude + seeds.map { it.id }
+        val result = mutableListOf<SongItem>()
+        for (
+            song in
+            mixed
+                .distinctBy { it.id }
+                .filter { it.id !in skip }
+                .filterExplicit(hideExplicit)
+                .filterVideoSongs(hideVideoSongs)
+        ) {
+            if (result.size == limit) break
+            if ((database.song(song.id).first()?.song?.totalPlayTime ?: 0L) == 0L) result += song
+        }
+        return result
+    }
+
+    private suspend fun getDailyDiscover() {
+        val hideExplicit = context.dataStore.get(HideExplicitKey, false)
+        val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
+        val likedSongs =
+            database.likedSongsByCreateDateAsc().first().ifEmpty {
+                database.mostPlayedSongs(fromTimeStamp = LocalDateTime.now().minusWeeks(8), limit = 20).first()
+            }
         if (likedSongs.isEmpty()) return
 
         val seeds = likedSongs.shuffled().distinctBy { it.id }.take(5)
@@ -303,37 +370,19 @@ class HomeViewModel @Inject constructor(
         kotlinx.coroutines.coroutineScope {
             seeds.map { seed ->
                 launch(Dispatchers.IO) {
-                    val endpoint = YouTube.next(WatchEndpoint(videoId = seed.id)).getOrNull()?.relatedEndpoint
-                    if (endpoint != null) {
-                        YouTube.related(endpoint).onSuccess { page ->
-                            val recommendations = page.songs
-                                .filter { item ->
-                                    if (hideVideoSongs && item.isVideoSong) return@filter false
-                                    if (item.explicit) return@filter false
-                                    true
-                                }
-                                .shuffled()
-
-                            // Simple check to avoid immediate duplicate of seed
-                            val recommendation = recommendations.firstOrNull { rec ->
-                                rec.id != seed.id
-                            }
-
-                            if (recommendation != null) {
-                                items.add(
-                                    DailyDiscoverItem(
-                                        seed = seed,
-                                        recommendation = recommendation,
-                                        relatedEndpoint = endpoint
-                                    )
-                                )
-                            }
-                        }
-                    }
+                    val recommendation =
+                        getSimilarSongs(seed.id)
+                            .filterExplicit(hideExplicit)
+                            .filterVideoSongs(hideVideoSongs)
+                            .randomOrNull()
+                    if (recommendation != null) items.add(DailyDiscoverItem(seed, recommendation))
                 }
             }.forEach { it.join() }
         }
         
+        // Nothing came back (network hiccup): keep the cards of the last load.
+        if (items.isEmpty()) return
+
         // Final deduplication just in case multiple seeds recommended the same song
         dailyDiscover.value = items.toList().distinctBy { it.recommendation.id }.shuffled()
     }
@@ -381,28 +430,8 @@ class HomeViewModel @Inject constructor(
         val relatedSongs = database.quickPicks().first().filterVideoSongs(hideVideoSongs)
         val forgotten = database.forgottenFavorites().first().filterVideoSongs(hideVideoSongs).take(8)
 
-        // Get similar songs from YouTube based on recent listening
-        val recentSong = database.latestEvent().first()?.song
-        val ytSimilarSongs = mutableListOf<Song>()
-
-        if (recentSong != null) {
-            val endpoint = YouTube.next(WatchEndpoint(videoId = recentSong.id)).getOrNull()?.relatedEndpoint
-            if (endpoint != null) {
-                YouTube.related(endpoint).onSuccess { page ->
-                    // Convert YouTube songs to local Song format if they exist in database
-                    page.songs.take(10).forEach { ytSong ->
-                        database.song(ytSong.id).first()?.let { localSong ->
-                            if (!hideVideoSongs || !localSong.song.isVideo) {
-                                ytSimilarSongs.add(localSong)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
         // Combine all sources and remove duplicates
-        val combined = (relatedSongs + forgotten + ytSimilarSongs)
+        val combined = (relatedSongs + forgotten)
             .distinctBy { it.id }
             .shuffled()
             .take(20)
@@ -415,6 +444,15 @@ class HomeViewModel @Inject constructor(
         } else {
             quickPicksOnline.value = emptyList()
         }
+
+        // New songs like the last played one and two of the most played ones.
+        val lastPlayed = database.latestEvent().first()?.song
+        val mostPlayed =
+            database.mostPlayedSongs(fromTimeStamp = LocalDateTime.now().minusWeeks(2), limit = 15).first()
+                .shuffled()
+        val seeds = (listOfNotNull(lastPlayed) + mostPlayed).distinctBy { it.id }.take(3)
+        val newSongs = getUnplayedSimilarSongs(seeds, limit = 10)
+        if (newSongs.isNotEmpty() || seeds.isEmpty()) quickPicksNew.value = newSongs
     }
 
     private suspend fun getCommunityPlaylists() {
@@ -555,7 +593,7 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) { getAlbumsForYou(hideExplicit) }
 
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { getNewForYou(hideExplicit, hideVideoSongs) }.onFailure { reportException(it) }
+            runCatching { getNewForYou() }.onFailure { reportException(it) }
         }
 
         viewModelScope.launch(Dispatchers.IO) {
@@ -674,10 +712,7 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    private suspend fun getNewForYou(
-        hideExplicit: Boolean,
-        hideVideoSongs: Boolean,
-    ) {
+    private suspend fun getNewForYou() {
         val since = LocalDateTime.now().minusWeeks(4)
         val seeds =
             (
@@ -686,35 +721,14 @@ class HomeViewModel @Inject constructor(
             ).distinctBy { it.id }
                 .shuffled()
                 .take(5)
-        if (seeds.isEmpty()) {
-            newForYou.value = emptyList()
-            return
-        }
-        val found =
-            coroutineScope {
-                seeds.map { seed ->
-                    async(Dispatchers.IO) {
-                        val endpoint =
-                            YouTube.next(WatchEndpoint(videoId = seed.id)).getOrNull()?.relatedEndpoint
-                                ?: return@async emptyList<SongItem>()
-                        YouTube.related(endpoint).getOrNull()?.songs.orEmpty().shuffled()
-                    }
-                }.map { it.await() }
-            }
-        // One song from each seed in turn, so no single seed fills the list.
-        val mixed = mutableListOf<SongItem>()
-        val longest = found.maxOfOrNull { it.size } ?: 0
-        for (i in 0 until longest) found.forEach { list -> list.getOrNull(i)?.let { mixed += it } }
-        val seedIds = seeds.map { it.id }.toSet()
-        newForYou.value =
-            mixed
-                .distinctBy { it.id }
-                .filter { it.id !in seedIds }
-                .filterExplicit(hideExplicit)
-                .filterVideoSongs(hideVideoSongs)
-                // Only songs the user has never played.
-                .filter { song -> (database.song(song.id).first()?.song?.totalPlayTime ?: 0L) == 0L }
-                .take(20)
+        val songs =
+            getUnplayedSimilarSongs(
+                seeds = seeds,
+                limit = 20,
+                exclude = quickPicksNew.value.map { it.id }.toSet(),
+            )
+        // Keep the previous list if this attempt found nothing (network hiccup).
+        if (songs.isNotEmpty() || seeds.isEmpty()) newForYou.value = songs
     }
 
     /** Artist spotlight cards and "New from your artists", from the same artist pages. */

@@ -1,12 +1,32 @@
 package com.metrolist.innertube.pages
 
+import com.metrolist.innertube.models.BrowseEndpoint.BrowseEndpointContextSupportedConfigs.BrowseEndpointContextMusicConfig.Companion.MUSIC_PAGE_TYPE_TRACK_LYRICS
+import com.metrolist.innertube.models.BrowseEndpoint.BrowseEndpointContextSupportedConfigs.BrowseEndpointContextMusicConfig.Companion.MUSIC_PAGE_TYPE_TRACK_RELATED
 import com.metrolist.innertube.models.Album
 import com.metrolist.innertube.models.BrowseEndpoint
 import com.metrolist.innertube.models.PlaylistPanelVideoRenderer
 import com.metrolist.innertube.models.SongItem
+import com.metrolist.innertube.models.Tabs
 import com.metrolist.innertube.models.WatchEndpoint
 import com.metrolist.innertube.models.splitBySeparator
 import com.metrolist.innertube.utils.parseTime
+
+/**
+ * The watch page's tabs are told apart by page type, not by position: YouTube Music adds tabs
+ * (like "Comments") between them.
+ */
+internal fun List<Tabs.Tab>.lyricsEndpoint(): BrowseEndpoint? = endpointOfType(MUSIC_PAGE_TYPE_TRACK_LYRICS, "MPLY")
+
+internal fun List<Tabs.Tab>.relatedEndpoint(): BrowseEndpoint? = endpointOfType(MUSIC_PAGE_TYPE_TRACK_RELATED, "MPTR")
+
+private fun List<Tabs.Tab>.endpointOfType(
+    pageType: String,
+    browseIdPrefix: String,
+): BrowseEndpoint? =
+    mapNotNull { it.tabRenderer.endpoint?.browseEndpoint }.firstOrNull {
+        it.browseEndpointContextSupportedConfigs?.browseEndpointContextMusicConfig?.pageType == pageType ||
+            it.browseId.startsWith(browseIdPrefix)
+    }
 
 data class NextResult(
     val title: String? = null,
