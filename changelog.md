@@ -1,3 +1,36 @@
+---v13.14.0
+# Musicard 13.14.0
+
+## Highlights
+- Songs stutter less: the playing song and the start of the next one load at full speed and further ahead, and lost connections are retried sooner
+- Recommendations are back on Home: New songs for you, Your daily discover, Albums for you and Similar to fill up again, and Quick picks mixes in songs you have never played
+- Better autoplay: songs that follow a song, playlist or album now come from YouTube Music's own Up next mix
+- Find New Musics: double tap the cover to like the song
+
+## New features
+- "No lyrics for this song" switch at the bottom of the lyrics menu: leaves the lyrics area empty and stops searching for that song
+- "Playing from" names song radios, and shows Mix after a playlist's name while suggested songs play
+- Wrap moves on by itself every 15 seconds and comes back every December
+
+## Fixes and improvements
+- Shuffling a playlist or album plays its own songs first, then suggested ones (on by default)
+- If playback stalls twice within 10 minutes, songs that have not loaded yet switch to low quality for a while
+- New default lyrics sources: BetterLyrics, Apple Music, Musixmatch, Spotify and LyricsPlus. Your sources and their order are reset to these once, and you can change them again
+- New default Home order, with Today's vibe right above Recents. Your Home order is reset to it once, and you can change it again
+- The last lines of the lyrics move up like the others
+- Swiping to the next song in the mini player no longer ends with a small jump
+- Wrap no longer plays two songs at once after fast swipes
+
+## Türkçe özet
+- Şarkılar daha az takılıyor: çalan şarkı ve sıradakinin başı tam hızda, daha ileriye kadar yükleniyor
+- Ana sayfadaki öneriler geri geldi, Hızlı seçimlere hiç dinlemediğin şarkılar da karışıyor
+- Şarkı, liste ya da albüm bitince gelen öneriler artık YouTube Music'in kendi karışımından
+- Find New Musics'te kapağa çift dokununca şarkı beğeniliyor
+- Sözler menüsünde "Bu şarkının sözü yok" anahtarı
+- Karıştırınca önce listenin kendi şarkıları, sonra öneriler çalıyor
+- Ana sayfa sırası ve söz kaynakları bir kereliğine yeni varsayılanlara dönüyor, istersen yine değiştirebilirsin
+- Mini player, sözlerin son satırları ve Wrap'te düzeltmeler
+
 ---v13.13.0
 # Musicard 13.13.0
 
