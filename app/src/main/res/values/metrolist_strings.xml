@@ -370,8 +370,8 @@
     <string name="crossfade">Crossfade</string>
     <string name="crossfade_desc">Fades out the current song as the next one fades in</string>
     <string name="crossfade_duration">Crossfade duration</string>
-    <string name="dj_transitions">DJ transitions</string>
-    <string name="dj_transitions_desc">Matches the beat and tempo of songs with a similar tempo. Others use the normal crossfade.</string>
+    <string name="tempo_shuffle">Tempo shuffle</string>
+    <string name="tempo_shuffle_on">Tempo shuffle: songs with a similar tempo play one after another</string>
     <string name="crossfade_gapless">Disable for gapless albums</string>
     <string name="crossfade_gapless_desc">Skip crossfade for albums designed to play without gaps</string>
 

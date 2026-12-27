@@ -6,6 +6,8 @@
 package com.metrolist.music.playback.dj
 
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.ln
 import kotlin.math.roundToInt
 
@@ -45,39 +47,70 @@ data class DjTransition(
         const val MAX_TEMPO_CHANGE = 0.08
 
         /**
+         * How much faster than normal a song of [nextBpm] has to play to fit one of [playingBpm];
+         * null when they are too far apart. Half and double tempo fit too: every second beat of
+         * one falls on a beat of the other.
+         */
+        fun tempoRatio(
+            playingBpm: Double,
+            nextBpm: Double,
+        ): Double? =
+            listOf(1.0, 0.5, 2.0)
+                .map { playingBpm / nextBpm * it }
+                .minBy { abs(ln(it)) }
+                .takeIf { abs(it - 1) <= MAX_TEMPO_CHANGE }
+
+        /** The blend lies in the last 10% of the song, but never earlier than 30 seconds before its end. */
+        fun earliestStartMs(songDurationMs: Double): Double = maxOf(songDurationMs * 0.9, songDurationMs - 30_000)
+
+        /** Of the moments in that part, any with beats nearly as clear as the clearest will do. */
+        private const val CLEAR_ENOUGH = 0.8
+
+        /**
          * @param ending beats near the end of the playing song
+         * @param endingDurationMs length of the playing song
          * @param beginning beats at the start of the next song
-         * @param fadeMs the blend length asked for; it is rounded to whole bars
-         * @return null when the tempos are too far apart
+         * @param blendMs the blend length asked for; it is rounded to whole bars, and shortened when
+         *   the last part of the song has no room for it
+         * @return null when the tempos are too far apart or there is no room at all
          */
         fun plan(
             ending: BeatGrid,
+            endingDurationMs: Double,
             beginning: BeatGrid,
-            fadeMs: Double,
+            blendMs: Double,
         ): DjTransition? {
-            // Half and double tempo fit too: every second beat of one falls on a beat of the other.
-            val fold = listOf(1.0, 0.5, 2.0).minBy { abs(ln(ending.bpm / beginning.bpm * it)) }
-            val tempoRatio = ending.bpm / beginning.bpm * fold
-            if (abs(tempoRatio - 1) > MAX_TEMPO_CHANGE) return null
+            val tempoRatio = tempoRatio(ending.bpm, beginning.bpm) ?: return null
+            val isSameTempo = abs(ending.bpm / beginning.bpm - tempoRatio) < 1e-9
 
             var inBeat = 0
             while (beginning.beatMs(inBeat) < beginning.audibleStartMs) inBeat++
 
-            val bars = (fadeMs / (ending.periodMs * BeatGrid.BEATS_PER_BAR)).roundToInt().coerceAtLeast(1)
-            val durationMs = bars * BeatGrid.BEATS_PER_BAR * ending.periodMs
-            var outBeat = ((ending.audibleEndMs - durationMs - ending.firstBeatMs) / ending.periodMs).toInt()
-            if (fold == 1.0) {
-                while (ending.beatInBar(outBeat) != beginning.beatInBar(inBeat)) outBeat--
-            }
-            if (outBeat < 0) return null
+            val earliestMs = earliestStartMs(endingDurationMs)
+            val firstBeat = ceil((earliestMs - ending.firstBeatMs) / ending.periodMs).toInt().coerceAtLeast(0)
+            val barMs = ending.periodMs * BeatGrid.BEATS_PER_BAR
+            for (bars in (blendMs / barMs).roundToInt().coerceAtLeast(1) downTo 1) {
+                val beats = bars * BeatGrid.BEATS_PER_BAR
+                val lastBeat = floor((ending.audibleEndMs - ending.firstBeatMs) / ending.periodMs).toInt() - beats
+                val moments =
+                    (firstBeat..lastBeat).filter {
+                        !isSameTempo || ending.beatInBar(it) == beginning.beatInBar(inBeat)
+                    }
+                if (moments.isEmpty()) continue
 
-            return DjTransition(
-                outMs = ending.beatMs(outBeat),
-                inMs = beginning.beatMs(inBeat),
-                durationMs = durationMs,
-                tempoRatio = tempoRatio,
-                beatMs = minOf(ending.periodMs, beginning.periodMs / tempoRatio),
-            )
+                fun clarity(beat: Int) = (beat until beat + beats).sumOf { (ending.strengths.getOrNull(it) ?: 0f).toDouble() }
+                val clearest = moments.maxOf(::clarity)
+                // The later the better, so as little as possible of the song is lost.
+                val outBeat = moments.last { clarity(it) >= clearest * CLEAR_ENOUGH }
+                return DjTransition(
+                    outMs = ending.beatMs(outBeat),
+                    inMs = beginning.beatMs(inBeat),
+                    durationMs = bars * barMs,
+                    tempoRatio = tempoRatio,
+                    beatMs = minOf(ending.periodMs, beginning.periodMs / tempoRatio),
+                )
+            }
+            return null
         }
     }
 }

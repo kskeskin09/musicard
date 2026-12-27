@@ -22,6 +22,7 @@ import kotlin.math.sqrt
  * @param firstDownbeatIndex which beat after [firstBeatMs] (0..3) is the first of a bar
  * @param audibleStartMs where the sound starts, after any silence
  * @param audibleEndMs where the sound ends, before any silence
+ * @param strengths how clearly each beat is heard, 1 being an average moment of the piece
  */
 data class BeatGrid(
     val periodMs: Double,
@@ -29,6 +30,7 @@ data class BeatGrid(
     val firstDownbeatIndex: Int,
     val audibleStartMs: Double,
     val audibleEndMs: Double,
+    val strengths: List<Float> = emptyList(),
 ) {
     val bpm: Double get() = 60_000.0 / periodMs
 
@@ -112,7 +114,21 @@ class BeatAnalyzer(
             firstDownbeatIndex = downbeat,
             audibleStartMs = envelopeStartMs,
             audibleEndMs = startMs + lastLoud * frameMs + 2 * frameCenterMs,
+            strengths = strengths(envelope, fit),
         )
+    }
+
+    private fun strengths(
+        envelope: FloatArray,
+        fit: Fit,
+    ): List<Float> {
+        val mean = envelope.average()
+        val beatCount = ((envelope.size - fit.phase) / fit.period).toInt()
+        return List(beatCount) { beat ->
+            val frame = (fit.phase + beat * fit.period).roundToInt()
+            val around = (frame - 1).coerceAtLeast(0)..(frame + 1).coerceAtMost(envelope.size - 1)
+            (around.maxOf { envelope[it] } / mean).toFloat()
+        }
     }
 
     private fun addFrame() {

@@ -44,7 +44,6 @@ import com.metrolist.music.constants.AudioQualityKey
 import com.metrolist.music.constants.CrossfadeDurationKey
 import com.metrolist.music.constants.CrossfadeEnabledKey
 import com.metrolist.music.constants.CrossfadeGaplessKey
-import com.metrolist.music.constants.DjTransitionsKey
 import com.metrolist.music.constants.AutoLoadMoreKey
 import com.metrolist.music.constants.AutoRadioQueueKey
 import com.metrolist.music.constants.AutoSkipNextOnErrorKey
@@ -103,10 +102,6 @@ fun PlayerSettings(
     val (crossfadeDuration, onCrossfadeDurationChange) = rememberPreference(
         CrossfadeDurationKey,
         defaultValue = 5f
-    )
-    val (djTransitions, onDjTransitionsChange) = rememberPreference(
-        DjTransitionsKey,
-        defaultValue = false
     )
     val (crossfadeGapless, onCrossfadeGaplessChange) = rememberPreference(
         CrossfadeGaplessKey,
@@ -335,27 +330,6 @@ fun PlayerSettings(
                                 )
                             }
                         }
-                    ))
-                    add(Material3SettingsItem(
-                        icon = painterResource(R.drawable.graphic_eq),
-                        title = { Text(stringResource(R.string.dj_transitions)) },
-                        description = { Text(stringResource(R.string.dj_transitions_desc)) },
-                        trailingContent = {
-                            Switch(
-                                checked = djTransitions,
-                                onCheckedChange = onDjTransitionsChange,
-                                thumbContent = {
-                                    Icon(
-                                        painter = painterResource(
-                                            id = if (djTransitions) R.drawable.check else R.drawable.close
-                                        ),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(SwitchDefaults.IconSize)
-                                    )
-                                }
-                            )
-                        },
-                        onClick = { onDjTransitionsChange(!djTransitions) }
                     ))
                     add(Material3SettingsItem(
                         icon = painterResource(R.drawable.album),

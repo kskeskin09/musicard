@@ -12,6 +12,7 @@ import android.net.Uri
 import android.util.LruCache
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.ByteArrayDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.MediaExtractorCompat
 import androidx.media3.extractor.ExtractorsFactory
@@ -20,8 +21,8 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * Finds the beats at the start and the end of songs. It only reads what the player has already
- * stored, so it never uses the network.
+ * Finds the beats at the start and the end of songs. It never uses the network itself: it reads
+ * what the player has already stored, or bytes handed to it.
  *
  * @param storedSongs opens a stored song by its media id and fails on parts that are missing
  */
@@ -29,6 +30,7 @@ import java.nio.ByteOrder
 class SongBeatReader(
     private val storedSongs: DataSource.Factory,
     private val extractors: ExtractorsFactory,
+    private val tempos: SongTempos,
 ) {
     /** What was found in a song that could be read; [grid] is null when it has no steady beat. */
     class Reading(
@@ -42,7 +44,10 @@ class SongBeatReader(
     fun beginning(
         mediaId: String,
         isActive: () -> Boolean,
-    ): Reading? = beginnings[mediaId] ?: read(mediaId, 0, PIECE_MS, isActive)?.also { beginnings.put(mediaId, it) }
+    ): Reading? = beginnings[mediaId] ?: read(mediaId, 0, PIECE_MS, isActive)?.also {
+            beginnings.put(mediaId, it)
+            tempos.put(mediaId, SongTempos.Part.BEGINNING, it.grid?.bpm)
+        }
 
     /** Null when the end of the song is not stored yet. Blocking; call it off the main thread. */
     fun ending(
@@ -52,7 +57,23 @@ class SongBeatReader(
     ): Reading? =
         endings[mediaId]
             ?: read(mediaId, (durationMs - PIECE_MS).coerceAtLeast(0), durationMs, isActive)
-                ?.also { endings.put(mediaId, it) }
+                ?.also {
+                    endings.put(mediaId, it)
+                    tempos.put(mediaId, SongTempos.Part.ENDING, it.grid?.bpm)
+                }
+
+    /**
+     * Finds the tempo in the first bytes of a song that is not stored, and remembers it. Blocking;
+     * call it off the main thread.
+     */
+    fun tempoOf(
+        mediaId: String,
+        firstBytes: ByteArray,
+        isActive: () -> Boolean,
+    ) {
+        val reading = decode(mediaId, { ByteArrayDataSource(firstBytes) }, 0, SHORT_PIECE_MS, isActive) ?: return
+        tempos.put(mediaId, SongTempos.Part.BEGINNING, reading.grid?.bpm)
+    }
 
     private fun read(
         mediaId: String,
@@ -61,7 +82,7 @@ class SongBeatReader(
         isActive: () -> Boolean,
     ): Reading? =
         try {
-            decode(mediaId, fromMs, toMs, isActive)
+            decode(mediaId, storedSongs, fromMs, toMs, isActive)
         } catch (e: Exception) {
             Timber.tag(TAG).d(e, "Could not read the beats of $mediaId")
             null
@@ -69,11 +90,12 @@ class SongBeatReader(
 
     private fun decode(
         mediaId: String,
+        source: DataSource.Factory,
         fromMs: Long,
         toMs: Long,
         isActive: () -> Boolean,
     ): Reading? {
-        val extractor = MediaExtractorCompat(extractors, storedSongs)
+        val extractor = MediaExtractorCompat(extractors, source)
         var codec: MediaCodec? = null
         try {
             // The stored data is looked up by this uri, which is the media id.
@@ -172,12 +194,17 @@ class SongBeatReader(
         }
     }
 
-    private companion object {
-        const val TAG = "SongBeatReader"
-        const val REMEMBERED_SONGS = 16
-        const val PIECE_MS = 45_000L
-        const val MAX_MISSING_MS = 2_000L
-        const val CODEC_TIMEOUT_US = 5_000L
-        const val MAX_WAITS = 200
+    companion object {
+        /** How much of the start and the end of a song is looked at. */
+        private const val PIECE_MS = 45_000L
+
+        /** Enough to tell just the tempo, to spare data. */
+        const val SHORT_PIECE_MS = 30_000L
+
+        private const val TAG = "SongBeatReader"
+        private const val REMEMBERED_SONGS = 16
+        private const val MAX_MISSING_MS = 2_000L
+        private const val CODEC_TIMEOUT_US = 5_000L
+        private const val MAX_WAITS = 200
     }
 }
