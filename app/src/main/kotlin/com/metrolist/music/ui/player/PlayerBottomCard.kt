@@ -32,6 +32,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -79,6 +80,7 @@ import com.metrolist.music.ui.utils.fadingEdge
 import com.metrolist.music.extensions.metadata
 import com.metrolist.music.extensions.toggleRepeatMode
 import com.metrolist.music.models.MediaMetadata
+import com.metrolist.music.playback.karaoke.Karaoke
 import kotlinx.coroutines.launch
 import com.metrolist.music.lyrics.WordTimestamp
 import androidx.compose.runtime.mutableStateOf
@@ -249,8 +251,7 @@ fun PlayerBottomCard(
                 .background(contentColor.copy(alpha = 0.08f))
                 .border(1.dp, contentColor.copy(alpha = 0.10f), shape),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
             modifier =
                 Modifier
                     .fillMaxWidth()
@@ -263,7 +264,6 @@ fun PlayerBottomCard(
                         val placeable = measurable.measure(constraints)
                         layout(placeable.width, (placeable.height * a).roundToInt()) { placeable.place(0, 0) }
                     }.padding(start = 18.dp, end = 16.dp, top = CardHeaderTopPadding)
-                    .height(CardHeaderRowHeight)
                     .graphicsLayer {
                         val a = headerAlpha()
                         alpha = a
@@ -272,63 +272,74 @@ fun PlayerBottomCard(
                         if (a == 0f) translationY = -100_000f
                     },
         ) {
-            listOf(R.string.lyrics, R.string.up_next).forEachIndexed { page, label ->
-                val selected = pagerState.currentPage == page
-                Text(
-                    text = stringResource(label),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    color = contentColor.copy(alpha = if (selected) 1f else 0.5f),
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier =
-                        Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { coroutineScope.launch { pagerState.animateScrollToPage(page) } }
-                            .padding(horizontal = 6.dp, vertical = 4.dp),
-                )
-                if (page == LyricsPage) Spacer(Modifier.width(8.dp))
-            }
-
-            Spacer(Modifier.weight(1f))
-
-            val opened = expandFraction() >= 1f
-            if (pagerState.currentPage == LyricsPage) {
-                val provider = currentLyrics?.provider
-                if (opened && provider != null && provider != "Unknown") {
-                    // Where the lyrics come from; tap to pick another source.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().height(CardHeaderRowHeight),
+            ) {
+                listOf(R.string.lyrics, R.string.up_next).forEachIndexed { page, label ->
+                    val selected = pagerState.currentPage == page
                     Text(
-                        text = provider,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = contentColor.copy(alpha = 0.85f),
+                        text = stringResource(label),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = contentColor.copy(alpha = if (selected) 1f else 0.5f),
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        softWrap = false,
                         modifier =
                             Modifier
-                                .padding(end = 6.dp)
-                                .widthIn(max = 140.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(contentColor.copy(alpha = 0.12f))
-                                .clickable { showSourceDialog = true }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { coroutineScope.launch { pagerState.animateScrollToPage(page) } }
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
                     )
+                    if (page == LyricsPage) Spacer(Modifier.width(8.dp))
                 }
-                PlayerPillButton(
-                    icon = R.drawable.player_more,
-                    contentDescription = stringResource(R.string.more_options),
-                    active = false,
-                    enabled = true,
+
+                Spacer(Modifier.weight(1f))
+
+                // Both pages have the same number of buttons, so these stay in place and only change.
+                Crossfade(targetState = pagerState.currentPage, label = "cardActions") { page ->
+                    if (page == LyricsPage) {
+                        LyricsActions(contentColor = contentColor, onMoreClick = onLyricsMenuClick)
+                    } else {
+                        UpNextActions(
+                            contentColor = contentColor,
+                            isListenTogetherGuest = isListenTogetherGuest,
+                            sleepTimerEnabled = sleepTimerEnabled,
+                            onSleepTimerClick = onSleepTimerClick,
+                            onMoreClick = onMoreClick,
+                        )
+                    }
+                }
+            }
+
+            val isLyricsPage = pagerState.currentPage == LyricsPage
+            val isKaraokeOn by Karaoke.isOn.collectAsStateWithLifecycle()
+            AnimatedVisibility(visible = isLyricsPage && isKaraokeOn) {
+                KaraokePanel(
+                    songId = mediaMetadata?.id,
                     contentColor = contentColor,
-                    onClick = onLyricsMenuClick,
+                    modifier = Modifier.padding(horizontal = 6.dp),
                 )
-            } else {
-                UpNextActions(
-                    contentColor = contentColor,
-                    isListenTogetherGuest = isListenTogetherGuest,
-                    sleepTimerEnabled = sleepTimerEnabled,
-                    onSleepTimerClick = onSleepTimerClick,
-                    onMoreClick = onMoreClick,
+            }
+
+            val provider = currentLyrics?.provider?.takeIf { it != "Unknown" }
+            AnimatedVisibility(visible = isLyricsPage && expandFraction() >= 1f && provider != null) {
+                // Where the lyrics come from; tap to pick another source.
+                Text(
+                    text = provider.orEmpty(),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = contentColor.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier =
+                        Modifier
+                            .padding(start = 6.dp, top = 2.dp, bottom = 4.dp)
+                            .widthIn(max = 200.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(contentColor.copy(alpha = 0.12f))
+                            .clickable { showSourceDialog = true }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
                 )
             }
         }

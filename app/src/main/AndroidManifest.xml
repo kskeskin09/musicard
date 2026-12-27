@@ -47,6 +47,15 @@
         android:supportsRtl="false"
         android:theme="@style/Theme.Metrolist"
         tools:targetApi="tiramisu">
+
+        <!-- Lets the karaoke model use the graphics chip where the phone has these. -->
+        <uses-native-library
+            android:name="libOpenCL.so"
+            android:required="false" />
+        <uses-native-library
+            android:name="libOpenCL-pixel.so"
+            android:required="false" />
+
         <uses-library
             android:name="org.apache.http.legacy"
             android:required="false" />

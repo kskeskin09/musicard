@@ -492,45 +492,13 @@ fun LyricsMenu(
                                     )
                                 },
                                 onClick = {
-                                    if (translationOn && !hasTranslations) {
-                                        LyricsTranslationHelper.cancelTranslation()
-                                        LyricsTranslationHelper.triggerClearTranslations()
-                                    } else if (hasTranslations) {
-                                        // Remove translations
-                                        lyricsProvider()?.let { lyrics ->
-                                            val clearedLyrics = LyricsTranslationHelper.clearTranslations(lyrics)
-                                            database.query {
-                                                upsert(clearedLyrics)
-                                            }
-                                            // Resets hasActiveTranslations and clears in-memory translations
-                                            LyricsTranslationHelper.triggerClearTranslations()
-                                        }
-                                    } else {
-                                        // Trigger translation
-                                        LyricsTranslationHelper.triggerManualTranslation()
-                                    }
+                                    LyricsTranslationHelper.toggleTranslation(database, lyricsProvider())
                                 },
                                 trailingContent = {
                                     Switch(
                                         checked = translationOn,
-                                        onCheckedChange = { newCheckedState ->
-                                            if (!newCheckedState && !hasTranslations) {
-                                                // Still translating: stop it.
-                                                LyricsTranslationHelper.cancelTranslation()
-                                                LyricsTranslationHelper.triggerClearTranslations()
-                                            } else if (newCheckedState) {
-                                                // Enable translations – hasActiveTranslations updates when done
-                                                LyricsTranslationHelper.triggerManualTranslation()
-                                            } else {
-                                                // Disable translations – triggerClearTranslations resets hasActiveTranslations
-                                                lyricsProvider()?.let { lyrics ->
-                                                    val clearedLyrics = LyricsTranslationHelper.clearTranslations(lyrics)
-                                                    database.query {
-                                                        upsert(clearedLyrics)
-                                                    }
-                                                    LyricsTranslationHelper.triggerClearTranslations()
-                                                }
-                                            }
+                                        onCheckedChange = {
+                                            LyricsTranslationHelper.toggleTranslation(database, lyricsProvider())
                                         },
                                         thumbContent = {
                                             Icon(

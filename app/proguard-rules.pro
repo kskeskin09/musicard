@@ -204,3 +204,7 @@
 -keepclasseswithmembers class com.metrolist.shazamkit.models.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
+
+# LiteRT (karaoke model) is called from native code
+-keep class org.tensorflow.lite.** { *; }
+-dontwarn org.tensorflow.lite.**

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="karaoke">Karaoke</string>
+    <string name="karaoke_vocals">Vocals</string>
+    <string name="karaoke_percent">%1$d%%</string>
+    <string name="karaoke_downloading">Downloading the AI model: %1$d%%. The simple method is used until then.</string>
+    <string name="karaoke_model_missing">The AI model isn\'t downloaded. Choose it again in Settings; the simple method is used until then.</string>
+    <string name="karaoke_preparing">AI is preparing the song: %1$d%%</string>
+    <string name="lyrics_translation_needs_key">Add your AI key in Settings › Content › AI lyrics translation first</string>
+    <string name="karaoke_method">Karaoke method</string>
+    <string name="karaoke_method_simple">Without AI</string>
+    <string name="karaoke_method_simple_desc">Starts at once and needs no download. The voice can still be heard in many songs.</string>
+    <string name="karaoke_method_small">Small AI model</string>
+    <string name="karaoke_method_small_desc">Downloads %1$d MB once. Removes the voice better, and prepares each song on your phone.</string>
+    <string name="karaoke_method_large">Large AI model</string>
+    <string name="karaoke_method_large_desc">Downloads %1$d MB once. The cleanest sound, but slower and harder on the battery.</string>
+    <string name="karaoke_method_unsupported">This phone doesn\'t have enough memory for this model.</string>
+    <string name="karaoke_method_downloading">%1$s · downloading %2$d%%</string>
+    <string name="karaoke_method_failed">%1$s · download failed, choose it again to retry</string>
+    <string name="karaoke_delete_models">Delete unused karaoke models</string>
+    <string name="karaoke_delete_models_desc">Frees %1$d MB</string>
+</resources>
