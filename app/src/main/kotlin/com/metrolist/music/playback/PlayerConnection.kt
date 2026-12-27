@@ -248,7 +248,11 @@ class PlayerConnection(
         Timber.tag(TAG).d("Attached to new player instance: $newPlayer")
     }
 
-    fun playQueue(queue: Queue) {
+    /** With [keepShuffle], shuffle stays as it is even when it is set to turn off for every new list. */
+    fun playQueue(
+        queue: Queue,
+        keepShuffle: Boolean = false,
+    ) {
         // Block if Listen Together guest (unless internal sync)
         if (!allowInternalSync && shouldBlockPlaybackChanges?.invoke() == true) {
             Timber.tag("PlayerConnection").d("playQueue blocked - Listen Together guest")
@@ -260,7 +264,7 @@ class PlayerConnection(
         queueSourceRoute.value =
             currentScreenRoute?.takeIf { route -> ListSourceRoutePrefixes.any { route.startsWith(it) } }
         try {
-            service.playQueue(queue)
+            service.playQueue(queue, keepShuffle = keepShuffle)
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "Error in playQueue")
             throw e

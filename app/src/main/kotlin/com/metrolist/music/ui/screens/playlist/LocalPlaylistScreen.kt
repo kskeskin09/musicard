@@ -1307,6 +1307,7 @@ fun LocalPlaylistHeader(
                             items = songs.map { it.song.toMediaItem() },
                             startIndex = shuffleAwareStartIndex(playerConnection.player.shuffleModeEnabled, songs.size),
                         ),
+                        keepShuffle = true,
                     )
                     playerConnection.service.getAutomix(playlist.playlist.browseId, songs.firstOrNull()?.song?.id)
                 },

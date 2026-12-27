@@ -668,7 +668,9 @@ private fun OnlinePlaylistHeader(
                                 playlistTitle = playlist.title,
                                 initialSongs = songs,
                                 initialContinuation = continuation,
+                                startIndex = shuffleAwareStartIndex(playerConnection.player.shuffleModeEnabled, songs.size),
                             ),
+                            keepShuffle = true,
                         )
                         playerConnection.service.getAutomix(playlist.id, songs.firstOrNull()?.id)
                     }

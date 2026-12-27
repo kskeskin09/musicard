@@ -2090,13 +2090,14 @@ class MusicService :
         playWhenReady: Boolean = true,
         restoringQueue: Boolean = false,
         restoredSuggestions: Set<String> = emptySet(),
+        keepShuffle: Boolean = false,
     ) {
         if (taskCleared) return
         if (!playerInitialized.value) {
             Timber.tag(TAG).w("playQueue called before player initialization, queuing request")
             scope.launch {
                 playerInitialized.first { it }
-                playQueue(queue, playWhenReady)
+                playQueue(queue, playWhenReady, keepShuffle = keepShuffle)
             }
             return
         }
@@ -2104,7 +2105,7 @@ class MusicService :
         // Prefer songs over videos: a tapped video starts as its song version when YouTube Music has one.
         if (!restoringQueue &&
             songVersionSwapper.lookUpBeforeStart(queue.preloadItem) { song ->
-                playQueue(if (song != null) queue.withPreloadItem(song) else queue, playWhenReady)
+                playQueue(if (song != null) queue.withPreloadItem(song) else queue, playWhenReady, keepShuffle = keepShuffle)
             }
         ) {
             return
@@ -2121,7 +2122,7 @@ class MusicService :
             automixItems.value = emptyList()
         }
         val persistShuffleAcrossQueues = dataStore.get(PersistentShuffleAcrossQueuesKey, false)
-        if (!persistShuffleAcrossQueues && !restoringQueue) {
+        if (!persistShuffleAcrossQueues && !keepShuffle && !restoringQueue) {
             player.shuffleModeEnabled = false
         }
         loadingQueue = queue
