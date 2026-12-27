@@ -176,6 +176,7 @@ object YouTube {
         runCatching {
             val response = innerTube.search(WEB_REMIX, query, setLogin = recordSearchHistory).body<SearchResponse>()
             val allSummaries = mutableListOf<SearchSummary>()
+            val itemOrder = mutableListOf<String>()
             var spellCorrection: SearchSpellCorrection? = null
 
             response.contents
@@ -209,6 +210,7 @@ object YouTube {
                                         }
                                         .orEmpty(),
                                 ).distinctBy { it.id }
+                        itemOrder += items.map { it.id }
 
                         if (items.isNotEmpty()) {
                             allSummaries.add(
@@ -234,6 +236,7 @@ object YouTube {
                                 ?: emptyList()
 
                         if (items.isEmpty()) return@forEach
+                        itemOrder += items.map { it.id }
 
                         val apiTitle =
                             section.musicShelfRenderer.title
@@ -268,6 +271,7 @@ object YouTube {
                                 ?.distinctBy { it.id }
                                 ?: emptyList()
 
+                        itemOrder += items.map { it.id }
                         if (items.isNotEmpty()) {
                             allSummaries.addAll(groupItemsByType(items))
                         }
@@ -300,7 +304,11 @@ object YouTube {
                         }
                     }
 
-            SearchSummaryPage(summaries = mergedSummaries, spellCorrection = spellCorrection)
+            SearchSummaryPage(
+                summaries = mergedSummaries,
+                spellCorrection = spellCorrection,
+                itemOrder = itemOrder,
+            )
         }
 
     private fun groupItemsByType(items: List<YTItem>): List<SearchSummary> {
