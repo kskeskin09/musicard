@@ -143,10 +143,6 @@ fun WrappedScreen(viewModel: WrapViewModel = hiltViewModel()) {
     val audio = remember(playerConnection) { playerConnection?.let { WrapAudio(it.service, scope, viewModel.repository) } }
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    LaunchedEffect(state) {
-        (state as? WrapUiState.Ready)?.let { viewModel.repository.markOpened(it.stats.year) }
-    }
-
     // The app's own music pauses while Wrap plays its card songs, and comes back afterwards.
     DisposableEffect(playerConnection, audio) {
         val mainPlayer = playerConnection?.player
@@ -168,6 +164,10 @@ fun WrappedScreen(viewModel: WrapViewModel = hiltViewModel()) {
                 mainPlayer.play()
             }
         }
+    }
+
+    LaunchedEffect(state) {
+        (state as? WrapUiState.Ready)?.let { viewModel.repository.markOpened(it.stats.year) }
     }
 
     Box(
