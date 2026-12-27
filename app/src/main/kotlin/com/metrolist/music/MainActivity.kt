@@ -150,6 +150,7 @@ import coil3.toBitmap
 import com.metrolist.innertube.YouTube
 import com.metrolist.innertube.models.SongItem
 import com.metrolist.innertube.models.WatchEndpoint
+import com.metrolist.music.blend.TasteCode
 import com.metrolist.music.constants.AppBarHeight
 import com.metrolist.music.constants.AppLanguageKey
 import com.metrolist.music.constants.CheckForUpdatesKey
@@ -2040,6 +2041,13 @@ class MainActivity : FragmentActivity() {
         intent.removeExtra(Intent.EXTRA_TEXT)
         val coroutineScope = lifecycle.coroutineScope
 
+        // Shared taste: the app's own link, or the web link shared into the app as text.
+        uri.toString().takeIf(TasteCode::isLink)?.let(TasteCode::parse)?.let {
+            navController.navigate("blend?code=${TasteCode.encode(it)}")
+            return
+        }
+        if (uri.isOpaque) return
+
         val listenCode =
             uri.getQueryParameter("code")
                 ?: uri.getQueryParameter("room")
@@ -2176,4 +2184,4 @@ private val BottomFadeLead = 18.dp
 private val BottomFadeRamp = 14.dp
 
 /** Pages that cover the whole screen, without the tab bar and the mini player. */
-private val FullScreenRoutes = setOf<String?>("wrapped", "find_new_music")
+private val FullScreenRoutes = setOf<String?>("wrapped", "find_new_music", "blend_story/{playlistId}")

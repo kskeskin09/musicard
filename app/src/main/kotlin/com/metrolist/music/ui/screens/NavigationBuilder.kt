@@ -476,6 +476,22 @@ fun NavGraphBuilder.navigationBuilder(
         WrappedScreen()
     }
 
+    composable(
+        route = "blend?code={code}",
+        arguments = listOf(navArgument("code") { type = NavType.StringType; nullable = true }),
+    ) {
+        com.metrolist.music.ui.screens.blend.TasteBlendScreen(navController, it.arguments?.getString("code"))
+    }
+
+    composable(
+        route = "blend_story/{playlistId}",
+        arguments = listOf(navArgument("playlistId") { type = NavType.StringType }),
+        exitTransition = { ExitTransition.None },
+        popExitTransition = { ExitTransition.None },
+    ) {
+        com.metrolist.music.ui.screens.blend.BlendStoryScreen(navController, it.arguments?.getString("playlistId").orEmpty())
+    }
+
     composable("find_new_music") {
         com.metrolist.music.ui.screens.shorts.FindNewMusicScreen()
     }

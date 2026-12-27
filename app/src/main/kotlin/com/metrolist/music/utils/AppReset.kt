@@ -81,6 +81,8 @@ object AppReset {
             LastSeenVersionKey.name,
             "onboardingDone",
             "onboardingPending",
+            // Lets friends' phones recognise this one when a shared taste playlist is refreshed.
+            "tasteCodeId",
         )
 
     // Folders under filesDir that hold content.
@@ -102,6 +104,7 @@ object AppReset {
             "sync_snapshot_liked_songs",
             "sync_snapshot_library_songs",
             "sync_snapshot_liked_albums",
+            com.metrolist.music.blend.TasteBlends.FILENAME,
         )
 
     // SharedPreferences files that hold content rather than settings.

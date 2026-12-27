@@ -234,6 +234,13 @@ fun ProfileScreen(
                                 onClick = { navController.navigate("listen_together_from_topbar") },
                             ),
                         )
+                        add(
+                            Material3SettingsItem(
+                                icon = painterResource(R.drawable.favorite_border),
+                                title = { Text(stringResource(R.string.blend_title)) },
+                                onClick = { navController.navigate("blend") },
+                            ),
+                        )
                     },
             )
         }

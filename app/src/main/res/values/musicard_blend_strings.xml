@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Musicard: shared taste playlists -->
+<resources>
+    <string name="blend_title">Shared taste</string>
+    <string name="blend_create">Shared playlist with a friend</string>
+    <string name="blend_how">Let your friend read this code in their Musicard. Then read theirs.</string>
+    <string name="blend_scan">Read your friend\'s code</string>
+    <string name="blend_scan_prompt">Point the camera at your friend\'s code</string>
+    <string name="blend_working">Making your playlist…</string>
+    <string name="blend_send_link">Send my link</string>
+    <string name="blend_paste_link">Paste friend\'s link</string>
+    <string name="blend_share_text">Let\'s see how well our music taste matches on Musicard:</string>
+    <string name="blend_privacy">The code holds your first name and a summary of what you listened to most: songs, artists, genres and times of day. Musicard doesn\'t upload it anywhere; it goes only to whoever you show or send it to.</string>
+    <string name="blend_no_history">Listen to a few songs first. Your code is made from what you play.</string>
+    <string name="blend_error_code">That isn\'t a shared taste code. Ask your friend for a new one.</string>
+    <string name="blend_error_own">That\'s your own code. Read your friend\'s.</string>
+    <string name="blend_error_offline">Couldn\'t load your friend\'s songs. Check your internet and try again.</string>
+    <string name="blend_received">%1$s shared their music taste with you</string>
+    <string name="blend_make">Make our playlist</string>
+    <string name="blend_name_title">What should your friend see as your name?</string>
+    <string name="blend_name_save">Continue</string>
+    <string name="blend_percent">%1$d%%</string>
+    <string name="blend_match_label">Your taste match</string>
+    <string name="blend_match_twins">Musical twins</string>
+    <string name="blend_match_close">You could share one pair of earphones</string>
+    <string name="blend_match_middle">You meet in the middle</string>
+    <string name="blend_match_far">You have a lot to show each other</string>
+    <string name="blend_match_opposite">Opposites attract</string>
+    <string name="blend_shared_songs">songs in common</string>
+    <string name="blend_shared_artists">artists in common</string>
+    <string name="blend_shared_genres">genres in common</string>
+    <string name="blend_song_label">The song that unites you</string>
+    <string name="blend_song_ranks">It\'s #%1$d for you and #%3$d for %2$s.</string>
+    <string name="blend_artists_label">Artists in common</string>
+    <string name="blend_artist_title">The artist you both love most</string>
+    <string name="blend_ranks_short">%1$s #%2$d · %3$s #%4$d</string>
+    <string name="blend_genres_label">Genres in common</string>
+    <string name="blend_hours_label">When you listen</string>
+    <string name="blend_hours_night">You both love the night</string>
+    <string name="blend_hours_morning">You both start with music</string>
+    <string name="blend_hours_afternoon">You both listen in the afternoon</string>
+    <string name="blend_hours_evening">You both listen in the evening</string>
+    <string name="blend_day_night">Night</string>
+    <string name="blend_day_morning">Morning</string>
+    <string name="blend_day_afternoon">Afternoon</string>
+    <string name="blend_day_evening">Evening</string>
+    <string name="blend_swap_title">Swap a few songs</string>
+    <string name="blend_swap_from_friend">For you, from %1$s</string>
+    <string name="blend_swap_from_me">For %1$s, from you</string>
+    <string name="blend_summary_artist">Your shared artist</string>
+    <string name="blend_summary_genre">Your shared genre: %1$s</string>
+    <string name="blend_card_song">United by: %1$s</string>
+    <string name="blend_refresh">Refresh with new codes</string>
+    <string name="blend_source_both">Both</string>
+    <string name="blend_source_new">New</string>
+</resources>

@@ -22,6 +22,10 @@
     <!-- Microphone feature for music recognition (not required) -->
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
+    <!-- Camera for reading a friend's shared taste code (not required) -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+
     <!-- Android TV -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -91,6 +95,17 @@
                 <data android:scheme="https" />
                 <data android:host="metrolist.cc" />
                 <data android:pathPrefix="/listen" />
+            </intent-filter>
+
+            <!-- Shared taste code, from docs/b.html or a scanned link -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="musicard" />
+                <data android:host="blend" />
             </intent-filter>
 
             <!-- Youtube filter -->
@@ -410,6 +425,14 @@
             android:name="com.yalantis.ucrop.UCropActivity"
             android:exported="false"
             android:theme="@style/Theme.AppCompat.Light.NoActionBar" />
+
+        <activity
+            android:name=".ui.screens.blend.TasteScannerActivity"
+            android:exported="false"
+            android:screenOrientation="fullSensor"
+            android:stateNotNeeded="true"
+            android:theme="@style/zxing_CaptureTheme"
+            android:windowSoftInputMode="stateAlwaysHidden" />
 
         <activity
             android:name=".playback.AudioOutputActivity"

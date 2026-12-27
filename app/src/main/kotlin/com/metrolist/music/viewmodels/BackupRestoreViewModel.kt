@@ -29,6 +29,7 @@ import com.metrolist.music.constants.InnerTubeAuthUserKey
 import com.metrolist.music.constants.InnerTubeCookieKey
 import com.metrolist.music.constants.ProfileImageUrlKey
 import com.metrolist.music.constants.VisitorDataKey
+import com.metrolist.music.blend.TasteBlends
 import com.metrolist.music.db.InternalDatabase
 import com.metrolist.music.db.MusicDatabase
 import com.metrolist.music.db.entities.ArtistEntity
@@ -98,6 +99,11 @@ class BackupRestoreViewModel @Inject constructor(
                     }
                     outputStream.putNextEntry(ZipEntry(ArtistNameAliases.BACKUP_FILENAME))
                     outputStream.write(ArtistNameAliases.serialize().encodeToByteArray())
+                    val tasteBlends = File(context.filesDir, TasteBlends.FILENAME)
+                    if (tasteBlends.exists()) {
+                        outputStream.putNextEntry(ZipEntry(TasteBlends.FILENAME))
+                        tasteBlends.inputStream().use { it.copyTo(outputStream) }
+                    }
                     runBlocking(Dispatchers.IO) {
                         database.checkpoint()
                     }
@@ -159,6 +165,7 @@ class BackupRestoreViewModel @Inject constructor(
                 val stagedPhotoDir = File(context.filesDir, "profile_restore")
                 stagedPhotoDir.deleteRecursively()
                 var stagedProfilePhoto: File? = null
+                var restoredTasteBlends: ByteArray? = null
 
                 context.applicationContext.contentResolver.openInputStream(uri)?.use { raw ->
                     raw.zipInputStream().use { inputStream ->
@@ -174,6 +181,7 @@ class BackupRestoreViewModel @Inject constructor(
                                     restoredArtistNameAliases =
                                         ArtistNameAliases.deserialize(inputStream.readBytes().decodeToString())
                                 }
+                                TasteBlends.FILENAME -> restoredTasteBlends = inputStream.readBytes()
                                 InternalDatabase.DB_NAME -> {
                                     foundDb = true
                                     FileOutputStream(restoreDbPath).use { inputStream.copyTo(it) }
@@ -355,6 +363,8 @@ class BackupRestoreViewModel @Inject constructor(
                     context.filesDir.resolve(PERSISTENT_AUTOMIX_FILE).delete()
                     context.filesDir.resolve(PERSISTENT_PLAYER_STATE_FILE).delete()
                     ArtistNameAliases.restore(context, restoredArtistNameAliases.orEmpty())
+                    val tasteBlends = File(context.filesDir, TasteBlends.FILENAME)
+                    restoredTasteBlends?.let(tasteBlends::writeBytes) ?: tasteBlends.delete()
 
                     // 4. Restart — Room will open the swapped DB and run migrations if needed
                     val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {

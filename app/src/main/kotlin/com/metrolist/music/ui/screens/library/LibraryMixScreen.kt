@@ -148,7 +148,8 @@ fun LibraryMixScreen(
             onPlaylistCreated = { playlistId ->
                 showCreatePlaylistDialog = false
                 navController.navigate("local_playlist/$playlistId")
-            }
+            },
+            onSharedTaste = { navController.navigate("blend") },
         )
     }
     
