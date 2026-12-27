@@ -103,6 +103,7 @@ import com.metrolist.music.LocalNavController
 import com.metrolist.music.LocalListenTogetherManager
 import com.metrolist.music.LocalPlayerConnection
 import com.metrolist.music.R
+import com.metrolist.music.playback.ShuffleMode
 import com.metrolist.music.constants.ListItemHeight
 import com.metrolist.music.constants.PlayerBackgroundStyle
 import com.metrolist.music.constants.QueueEditLockKey
@@ -334,13 +335,11 @@ fun Queue(
                         playerBackground = playerBackground,
                     )
 
-                    val shuffleModeEnabled by playerConnection.shuffleModeEnabled.collectAsStateWithLifecycle()
+                    val shuffleMode by playerConnection.shuffleMode.collectAsStateWithLifecycle(ShuffleMode.OFF)
                     PlayerQueueButton(
-                        icon = R.drawable.shuffle,
-                        onClick = {
-                            playerConnection.player.shuffleModeEnabled = !shuffleModeEnabled
-                        },
-                        isActive = shuffleModeEnabled,
+                        icon = if (shuffleMode == ShuffleMode.TEMPO) R.drawable.player_shuffle_tempo else R.drawable.shuffle,
+                        onClick = playerConnection.service::cycleShuffleMode,
+                        isActive = shuffleMode != ShuffleMode.OFF,
                         enabled = !isListenTogetherGuest,
                         shape = middleShape,
                         modifier = Modifier.size(buttonSize),
@@ -1147,7 +1146,7 @@ fun Queue(
             }
         }
 
-        val shuffleModeEnabled by playerConnection.shuffleModeEnabled.collectAsStateWithLifecycle()
+        val shuffleMode by playerConnection.shuffleMode.collectAsStateWithLifecycle(ShuffleMode.OFF)
 
         Box(
             modifier =
@@ -1192,9 +1191,9 @@ fun Queue(
                 modifier = Modifier.align(Alignment.CenterEnd),
             ) {
                 PlayerPillButton(
-                    icon = R.drawable.shuffle,
-                    contentDescription = stringResource(R.string.shuffle),
-                    active = shuffleModeEnabled,
+                    icon = if (shuffleMode == ShuffleMode.TEMPO) R.drawable.player_shuffle_tempo else R.drawable.shuffle,
+                    contentDescription = stringResource(shuffleMode.label),
+                    active = shuffleMode != ShuffleMode.OFF,
                     enabled = !isListenTogetherGuest,
                     contentColor = LocalContentColor.current,
                     activeIconColor = if (pureBlack) Color.Black else MaterialTheme.colorScheme.secondaryContainer,
@@ -1207,8 +1206,7 @@ fun Queue(
                                     if (playerConnection.player.shuffleModeEnabled) playerConnection.player.currentMediaItemIndex else 0,
                                 )
                             }.invokeOnCompletion {
-                                playerConnection.player.shuffleModeEnabled =
-                                    !playerConnection.player.shuffleModeEnabled
+                                playerConnection.service.cycleShuffleMode()
                             }
                     },
                 )

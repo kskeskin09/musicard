@@ -137,6 +137,7 @@ import com.metrolist.music.LocalPlayerAwareWindowInsets
 import com.metrolist.music.LocalPlayerConnection
 import com.metrolist.music.LocalSyncUtils
 import com.metrolist.music.R
+import com.metrolist.music.blend.TasteBlends
 import com.metrolist.music.constants.DarkModeKey
 import com.metrolist.music.constants.PlaylistEditLockKey
 import com.metrolist.music.constants.PlaylistSongSortDescendingKey
@@ -167,6 +168,8 @@ import com.metrolist.music.ui.menu.CustomThumbnailMenu
 import com.metrolist.music.ui.menu.LocalPlaylistMenu
 import com.metrolist.music.ui.menu.SelectionSongMenu
 import com.metrolist.music.ui.menu.SongMenu
+import com.metrolist.music.ui.screens.blend.BlendPlaylistCard
+import com.metrolist.music.ui.screens.blend.BlendSourceTag
 import com.metrolist.music.ui.screens.settings.DarkMode
 import com.metrolist.music.ui.utils.backToMain
 import com.metrolist.music.utils.makeTimeString
@@ -200,6 +203,8 @@ fun LocalPlaylistScreen(
     val mediaMetadata by playerConnection.mediaMetadata.collectAsStateWithLifecycle()
 
     val playlist by viewModel.playlist.collectAsStateWithLifecycle()
+    val blends by TasteBlends.all(context).collectAsStateWithLifecycle()
+    val blend = blends[viewModel.playlistId]
     val songs by viewModel.playlistSongs.collectAsStateWithLifecycle()
     val onlinePlaylist by viewModel.onlinePlaylist.collectAsStateWithLifecycle()
     val mutableSongs = remember { mutableStateListOf<PlaylistSong>() }
@@ -426,6 +431,7 @@ fun LocalPlaylistScreen(
                         database.query {
                             playlist?.let { delete(it.playlist) }
                         }
+                        TasteBlends.remove(context, viewModel.playlistId)
                         viewModel.viewModelScope.launch(Dispatchers.IO) {
                             playlist?.playlist?.browseId?.let { YouTube.deletePlaylist(it) }
                         }
@@ -537,6 +543,7 @@ fun LocalPlaylistScreen(
                         if (!isSearching) {
                             item(key = "playlist_header") {
                                 com.metrolist.music.ui.component.ProvideCollapsingTitle(titleState) {
+                                Column(Modifier.animateItem()) {
                                 LocalPlaylistHeader(
                                     playlist = playlist,
                                     songs = songs,
@@ -547,8 +554,16 @@ fun LocalPlaylistScreen(
                                     onshowDeletePlaylistDialog = { showDeletePlaylistDialog = true },
                                     onStartSearch = { isSearching = true },
                                     snackbarHostState = snackbarHostState,
-                                    modifier = Modifier.animateItem(),
+                                    modifier = Modifier,
                                 )
+                                if (blend != null) {
+                                    BlendPlaylistCard(
+                                        blend = blend,
+                                        onOpen = { navController.navigate("blend_story/${blend.playlistId}") },
+                                        onRefresh = { navController.navigate("blend") },
+                                    )
+                                }
+                                }
                                 }
                             }
                         }
@@ -716,6 +731,8 @@ fun LocalPlaylistScreen(
                                                 modifier = Modifier.size(16.dp),
                                             )
                                         }
+                                    } else if (!inSelectMode && blend?.sources?.get(song.song.id) != null) {
+                                        BlendSourceTag(blend, blend.sources.getValue(song.song.id))
                                     } else if (!inSelectMode) {
                                         Text(
                                             text = makeTimeString(song.song.song.duration * 1000L),
@@ -1307,6 +1324,7 @@ fun LocalPlaylistHeader(
                             items = songs.map { it.song.toMediaItem() },
                             startIndex = shuffleAwareStartIndex(playerConnection.player.shuffleModeEnabled, songs.size),
                         ),
+                        keepShuffle = true,
                     )
                     playerConnection.service.getAutomix(playlist.playlist.browseId, songs.firstOrNull()?.song?.id)
                 },

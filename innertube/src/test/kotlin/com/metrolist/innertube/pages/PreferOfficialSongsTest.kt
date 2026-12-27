@@ -4,6 +4,7 @@ import com.metrolist.innertube.models.AlbumItem
 import com.metrolist.innertube.models.Artist
 import com.metrolist.innertube.models.SongItem
 import com.metrolist.innertube.models.WatchEndpoint.WatchEndpointMusicSupportedConfigs.WatchEndpointMusicConfig.Companion.MUSIC_VIDEO_TYPE_ATV
+import com.metrolist.innertube.models.preferOfficialSongs
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -62,5 +63,17 @@ class PreferOfficialSongsTest {
                 listOf(SearchSummary("Top result", listOf(video)), SearchSummary("Songs", listOf(official))),
             ).preferOfficialSongs(enabled = false)
         assertEquals("v", page.summaries[0].items[0].id)
+    }
+
+    @Test
+    fun `only the first official release moves above videos`() {
+        val clip = song("clip", "Hype Boy", "NewJeans", "MUSIC_VIDEO_TYPE_OMV")
+        val live = song("live", "Hype Boy (Live)", "NewJeans", "MUSIC_VIDEO_TYPE_OMV")
+        val official = song("s", "Hype Boy", "NewJeans", MUSIC_VIDEO_TYPE_ATV)
+        val karaoke = song("k", "Hype Boy (Karaoke)", "NewJeans", MUSIC_VIDEO_TYPE_ATV)
+        assertEquals(
+            listOf("s", "live", "clip", "k"),
+            listOf(clip, live, official, karaoke).preferOfficialSongs().map { it.id },
+        )
     }
 }

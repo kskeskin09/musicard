@@ -22,6 +22,9 @@ import com.metrolist.innertube.models.filterExplicit
 import com.metrolist.innertube.models.filterVideoSongs
 import com.metrolist.innertube.models.filterYoutubeShorts
 import com.metrolist.innertube.pages.ArtistPage
+import com.metrolist.innertube.pages.ArtistSection
+import com.metrolist.innertube.pages.ChannelUploads
+import com.metrolist.music.R
 import com.metrolist.music.constants.HideExplicitKey
 import com.metrolist.music.constants.HideVideoSongsKey
 import com.metrolist.music.constants.HideYoutubeShortsKey
@@ -207,7 +210,7 @@ class ArtistViewModel @Inject constructor(
                         }
                     }
 
-                    val resolvedPage = page.copy(sections = sectionsWithDurations)
+                    val resolvedPage = page.copy(sections = withProfileSongs(page, sectionsWithDurations))
                     val filteredSections = resolvedPage.sections
                         .map { section ->
                             section.copy(items = section.items.filterExplicit(hideExplicit).filterVideoSongs(hideVideoSongs).filterYoutubeShorts(hideYoutubeShorts))
@@ -259,6 +262,39 @@ class ArtistViewModel @Inject constructor(
                     reportException(it)
                 }
         }
+    }
+
+    /**
+     * YouTube Music lists no songs for a profile, only some of its videos, and their "More" page is
+     * empty. Puts the profile's most played uploads on top as its songs and opens all of its
+     * uploads from "Videos".
+     */
+    private suspend fun withProfileSongs(
+        page: ArtistPage,
+        sections: List<ArtistSection>,
+    ): List<ArtistSection> {
+        val isProfile = page.artist.shuffleEndpoint == null && sections.none { it.isSongList }
+        val videosIndex = sections.indexOfFirst { it.items.firstOrNull() is SongItem }
+        if (isPodcastChannel || !isProfile || videosIndex == -1) return sections
+        val channelId = page.artist.channelId ?: artistId
+        val popular = ChannelUploads.popular(channelId) ?: return sections
+        val songs =
+            YouTube.artistItems(popular)
+                .onFailure { reportException(it) }
+                .getOrNull()
+                ?.items
+                .orEmpty()
+        if (songs.isEmpty()) return sections
+        val songSection =
+            ArtistSection(
+                title = context.getString(R.string.songs),
+                items = songs.take(PROFILE_SONG_COUNT),
+                moreEndpoint = popular,
+            )
+        return listOf(songSection) +
+            sections.mapIndexed { index, section ->
+                if (index == videosIndex) section.copy(moreEndpoint = ChannelUploads.newest(channelId)) else section
+            }
     }
 
     fun toggleChannelSubscription() {
@@ -313,5 +349,10 @@ class ArtistViewModel @Inject constructor(
             // Sync with YouTube (handles login check internally)
             syncUtils.subscribeChannel(channelId, shouldBeSubscribed)
         }
+    }
+
+    private companion object {
+        /** As many songs as YouTube Music shows on an artist's page. */
+        const val PROFILE_SONG_COUNT = 5
     }
 }

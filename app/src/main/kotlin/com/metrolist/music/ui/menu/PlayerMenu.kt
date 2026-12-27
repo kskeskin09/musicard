@@ -706,10 +706,10 @@ fun PlayerMenu(
 fun TempoPitchDialog(onDismiss: () -> Unit) {
     val playerConnection = LocalPlayerConnection.current ?: return
     var tempo by remember {
-        mutableFloatStateOf(playerConnection.player.playbackParameters.speed)
+        mutableFloatStateOf(playerConnection.service.userPlaybackParameters.speed)
     }
     var transposeValue by remember {
-        mutableIntStateOf(round(12 * log2(playerConnection.player.playbackParameters.pitch)).toInt())
+        mutableIntStateOf(round(12 * log2(playerConnection.service.userPlaybackParameters.pitch)).toInt())
     }
     val updatePlaybackParameters = {
         playerConnection.player.playbackParameters =
@@ -776,7 +776,7 @@ fun TempoPitchDialog(onDismiss: () -> Unit) {
 fun SpeedDialog(onDismiss: () -> Unit) {
     val playerConnection = LocalPlayerConnection.current ?: return
     var speed by remember {
-        mutableFloatStateOf(playerConnection.player.playbackParameters.speed)
+        mutableFloatStateOf(playerConnection.service.userPlaybackParameters.speed)
     }
     val updatePlaybackParameters = {
         playerConnection.player.playbackParameters =

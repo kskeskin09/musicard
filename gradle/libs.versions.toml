@@ -19,6 +19,8 @@ ktor = "3.6.0"
 ksp = "2.3.12"
 coil = "3.6.3"
 ucrop = "2.2.11"
+zxing = "3.5.3"
+zxingEmbedded = "4.3.0"
 guava = "33.7.1-jre"
 coroutinesGuava = "1.11.0"
 activity = "1.13.0"
@@ -69,6 +71,8 @@ litert = { module = "com.google.ai.edge.litert:litert", version.ref = "litert" }
 litert-gpu = { module = "com.google.ai.edge.litert:litert-gpu", version.ref = "litert" }
 coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
 ucrop = { module = "com.github.yalantis:ucrop", version.ref = "ucrop" }
+zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
+zxing-embedded = { module = "com.journeyapps:zxing-android-embedded", version.ref = "zxingEmbedded" }
 
 shimmer = { module = "com.valentinilk.shimmer:compose-shimmer", version.ref = "shimmer" }
 

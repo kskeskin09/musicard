@@ -626,6 +626,7 @@ private fun TopPlaylistHeader(
                             items = songs.map { it.toMediaItem() },
                             startIndex = shuffleAwareStartIndex(playerConnection.player.shuffleModeEnabled, songs.size),
                         ),
+                        keepShuffle = true,
                     )
                 },
             )

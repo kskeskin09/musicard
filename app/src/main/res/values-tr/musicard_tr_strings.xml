@@ -181,4 +181,6 @@
     <string name="karaoke_method_failed">%1$s · indirilemedi, yeniden denemek için tekrar seç</string>
     <string name="karaoke_delete_models">Kullanılmayan karaoke modellerini sil</string>
     <string name="karaoke_delete_models_desc">%1$d MB yer açar</string>
+    <string name="tempo_shuffle">Tempoya göre karıştır</string>
+    <string name="tempo_shuffle_on">Tempoya göre karıştırılıyor: temposu yakın şarkılar art arda çalar</string>
 </resources>

@@ -306,7 +306,15 @@ fun AlbumScreen(
                                     onPlay = {
                                         if (!isListenTogetherGuest) {
                                             playerConnection.playQueue(
-                                                LocalAlbumRadio(albumWithSongs),
+                                                LocalAlbumRadio(
+                                                    albumWithSongs,
+                                                    startIndex =
+                                                        shuffleAwareStartIndex(
+                                                            playerConnection.player.shuffleModeEnabled,
+                                                            albumWithSongs.songs.size,
+                                                        ),
+                                                ),
+                                                keepShuffle = true,
                                             )
                                             playerConnection.service.getAutomix(playlistId)
                                         }

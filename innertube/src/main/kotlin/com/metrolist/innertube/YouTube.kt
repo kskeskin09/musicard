@@ -48,6 +48,7 @@ import com.metrolist.innertube.pages.ArtistItemsContinuationPage
 import com.metrolist.innertube.pages.ArtistItemsPage
 import com.metrolist.innertube.pages.ArtistPage
 import com.metrolist.innertube.pages.BrowseResult
+import com.metrolist.innertube.pages.ChannelUploads
 import com.metrolist.innertube.pages.ChartsPage
 import com.metrolist.innertube.pages.ExplorePage
 import com.metrolist.innertube.pages.HistoryPage
@@ -67,6 +68,7 @@ import com.metrolist.innertube.pages.RelatedPage
 import com.metrolist.innertube.pages.SearchPage
 import com.metrolist.innertube.pages.lyricsEndpoint
 import com.metrolist.innertube.pages.relatedEndpoint
+import com.metrolist.innertube.pages.toUploadsPage
 import com.metrolist.innertube.pages.SearchResult
 import com.metrolist.innertube.pages.SearchSuggestionPage
 import com.metrolist.innertube.pages.SearchSummary
@@ -174,6 +176,7 @@ object YouTube {
         runCatching {
             val response = innerTube.search(WEB_REMIX, query, setLogin = recordSearchHistory).body<SearchResponse>()
             val allSummaries = mutableListOf<SearchSummary>()
+            val itemOrder = mutableListOf<String>()
             var spellCorrection: SearchSpellCorrection? = null
 
             response.contents
@@ -207,6 +210,7 @@ object YouTube {
                                         }
                                         .orEmpty(),
                                 ).distinctBy { it.id }
+                        itemOrder += items.map { it.id }
 
                         if (items.isNotEmpty()) {
                             allSummaries.add(
@@ -232,6 +236,7 @@ object YouTube {
                                 ?: emptyList()
 
                         if (items.isEmpty()) return@forEach
+                        itemOrder += items.map { it.id }
 
                         val apiTitle =
                             section.musicShelfRenderer.title
@@ -266,6 +271,7 @@ object YouTube {
                                 ?.distinctBy { it.id }
                                 ?: emptyList()
 
+                        itemOrder += items.map { it.id }
                         if (items.isNotEmpty()) {
                             allSummaries.addAll(groupItemsByType(items))
                         }
@@ -298,7 +304,11 @@ object YouTube {
                         }
                     }
 
-            SearchSummaryPage(summaries = mergedSummaries, spellCorrection = spellCorrection)
+            SearchSummaryPage(
+                summaries = mergedSummaries,
+                spellCorrection = spellCorrection,
+                itemOrder = itemOrder,
+            )
         }
 
     private fun groupItemsByType(items: List<YTItem>): List<SearchSummary> {
@@ -835,6 +845,10 @@ object YouTube {
 
     suspend fun artistItems(endpoint: BrowseEndpoint): Result<ArtistItemsPage> =
         runCatching {
+            if (ChannelUploads.isUploads(endpoint.browseId)) {
+                return@runCatching channelUploads(endpoint.browseId).getOrThrow()
+            }
+
             val response = innerTube.browse(WEB_REMIX, endpoint.browseId, endpoint.params).body<BrowseResponse>()
             val sectionContent =
                 response.contents
@@ -935,6 +949,12 @@ object YouTube {
                 }
             }
         }
+
+    /** One page of a [ChannelUploads] list. These lists only open as a queue, not as a page. */
+    suspend fun channelUploads(
+        listId: String,
+        continuation: String? = null,
+    ): Result<ArtistItemsPage> = next(WatchEndpoint(playlistId = listId), continuation).map { it.toUploadsPage() }
 
     suspend fun artistItemsContinuation(continuation: String): Result<ArtistItemsContinuationPage> =
         runCatching {

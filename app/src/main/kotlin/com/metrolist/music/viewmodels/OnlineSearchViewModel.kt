@@ -57,9 +57,8 @@ constructor(
     val viewStateMap = mutableStateMapOf<String, ItemsPage?>()
 
     /**
-     * Everything found for the query in one list, best match first (see [SearchRelevance]). Shown
-     * under the top result instead of YouTube Music's shelves, which are filled even with items that
-     * have little to do with the query.
+     * Everything found for the query in one list, in YouTube Music's order with a few changes (see
+     * [SearchRelevance]). Shown under the top result.
      */
     var rankedResults by mutableStateOf<List<YTItem>?>(null)
 
@@ -90,12 +89,8 @@ constructor(
         songs: List<YTItem>,
         videos: List<YTItem>,
     ): List<YTItem> {
-        val mixed = ArrayList<YTItem>(songs.size + videos.size)
-        for (i in 0 until maxOf(songs.size, videos.size)) {
-            songs.getOrNull(i)?.let(mixed::add)
-            videos.getOrNull(i)?.let(mixed::add)
-        }
-        return mixed
+        return SearchRelevance
+            .interleave(songs, videos)
             .distinctBy { it.id }
             .preferOfficialSongs(context.dataStore.get(PreferOfficialSongsKey, true))
     }
@@ -129,17 +124,18 @@ constructor(
             .getOrDefault(emptyList())
             .also { ownMatches = it }
 
-    private suspend fun loadMusicFilter(record: Boolean = recordHistory): Unit =
+    private suspend fun loadMusicFilter(): Unit =
         coroutineScope {
-            val songs = async { YouTube.search(query, YouTube.SearchFilter.FILTER_SONG, recordSearchHistory = record) }
-            // Only the first request records the search in the account history.
+            // Sent with the account when history is on, as YouTube Music's own chips are: without it
+            // the results are not personal.
+            val songs = async { YouTube.search(query, YouTube.SearchFilter.FILTER_SONG, recordSearchHistory = recordHistory) }
             // Skipped when the user hides video songs: they would all be filtered out anyway.
             val videos =
                 async {
                     if (context.dataStore.get(HideVideoSongsKey, false)) {
                         null
                     } else {
-                        YouTube.search(query, YouTube.SearchFilter.FILTER_VIDEO)
+                        YouTube.search(query, YouTube.SearchFilter.FILTER_VIDEO, recordSearchHistory = recordHistory)
                     }
                 }
             val songResult = songs.await().onFailure { reportException(it) }.getOrNull()
@@ -179,8 +175,8 @@ constructor(
         coroutineScope {
             val filterValue = YouTube.SearchFilter.FILTER_SONG.value
             val viewState = viewStateMap[filterValue] ?: return@coroutineScope
-            val songs = async { musicSongContinuation?.let { YouTube.searchContinuation(it).getOrNull() } }
-            val videos = async { musicVideoContinuation?.let { YouTube.searchContinuation(it).getOrNull() } }
+            val songs = async { musicSongContinuation?.let { YouTube.searchContinuation(it, recordHistory).getOrNull() } }
+            val videos = async { musicVideoContinuation?.let { YouTube.searchContinuation(it, recordHistory).getOrNull() } }
             val songResult = songs.await()
             val videoResult = videos.await()
             if (songResult == null && videoResult == null) {
@@ -246,8 +242,7 @@ constructor(
 
     /**
      * The "All" view: YouTube's summary (for the top result card) and the first pages of the songs
-     * and videos searches (the same ones the Music chip shows) load together, then everything is
-     * ranked by how well it matches the query.
+     * and videos searches (the same ones the Music chip shows) load together, then become one list.
      */
     private suspend fun loadAllResults() {
         if (rankedResults != null) return
@@ -255,12 +250,11 @@ constructor(
             launch { loadSummaryPage() }
             launch {
                 if (viewStateMap[YouTube.SearchFilter.FILTER_SONG.value] == null) {
-                    // The summary request already records the search in the account history.
-                    loadMusicFilter(record = false)
+                    loadMusicFilter()
                 }
             }
         }
-        val summaryItems = summaryPage?.summaries.orEmpty().flatMap { it.items }
+        val summaryItems = summaryPage?.itemsInOrder().orEmpty()
         val musicItems = viewStateMap[YouTube.SearchFilter.FILTER_SONG.value]?.items.orEmpty()
         if (summaryPage == null && musicItems.isEmpty()) return
         val correction = spellCorrection
@@ -271,23 +265,24 @@ constructor(
                 YouTube
                     .searchSummary(correction.query)
                     .getOrNull()
-                    ?.summaries
+                    ?.itemsInOrder()
                     .orEmpty()
-                    .flatMap { it.items }
                     .applyContentFilters()
             } else {
                 emptyList()
             }
         val knownIds = runCatching { database.knownSongIds().toSet() }.getOrDefault(emptySet())
+        val preferOfficialSongs = context.dataStore.get(PreferOfficialSongsKey, true)
         val ranked =
             SearchRelevance
                 .rank(
                     query,
-                    summaryItems + musicItems + correctedItems + ownMatches(),
+                    summary = SearchRelevance.interleave(summaryItems, correctedItems),
+                    music = musicItems + ownMatches(),
                     alsoMatches = correction?.query,
                     knownIds = knownIds,
-                ).preferOfficialSongs(context.dataStore.get(PreferOfficialSongsKey, true))
-        topResult =
+                ).preferOfficialSongs(preferOfficialSongs)
+        val top =
             SearchRelevance.pickTop(
                 query,
                 summaryPage?.summaries?.firstOrNull()?.items?.firstOrNull(),
@@ -295,13 +290,15 @@ constructor(
                 alsoMatches = correction?.query,
                 knownIds = knownIds,
             )
+        // The official song may have come only from the songs search, so it is looked for here too.
+        topResult = (listOfNotNull(top) + ranked).distinctBy { it.id }.preferOfficialSongs(preferOfficialSongs).firstOrNull()
         rankedResults = ranked
     }
 
     private suspend fun loadSummaryPage() {
         if (summaryPage == null) {
             YouTube
-                .searchSummary(query, recordSearchHistory = !context.dataStore.get(PauseSearchHistoryKey, false))
+                .searchSummary(query, recordSearchHistory = recordHistory)
                 .onSuccess { page ->
                     spellCorrection = page.spellCorrection
                     val resolvedItems = resolveSearchMetadata(page.summaries.flatMap { it.items })

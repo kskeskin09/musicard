@@ -189,8 +189,8 @@ class OnlineSearchSuggestionViewModel
         private suspend fun moreRecommendedItems(query: String): List<YTItem> {
             val page = YouTube.searchSummary(query).getOrNull() ?: return emptyList()
             val items =
-                page.summaries
-                    .flatMap { it.items }
+                page
+                    .itemsInOrder()
                     .filterNot { item ->
                         when (item) {
                             is SongItem -> item.isEpisode
