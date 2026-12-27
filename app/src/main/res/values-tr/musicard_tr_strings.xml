@@ -162,4 +162,6 @@
     <string name="prefer_official_songs_desc">En iyi sonuç bir video olduğunda, şarkının resmi sürümünü göster</string>
     <string name="queue_mix_title">%1$s Mix</string>
     <string name="queue_radio_title">%1$s Radio Mix</string>
+    <string name="tempo_shuffle">Tempoya göre karıştır</string>
+    <string name="tempo_shuffle_on">Tempoya göre karıştırılıyor: temposu yakın şarkılar art arda çalar</string>
 </resources>

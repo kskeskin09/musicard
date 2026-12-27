@@ -28,12 +28,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.metrolist.music.LocalPlayerConnection
 import com.metrolist.music.R
+import com.metrolist.music.playback.ShuffleMode
 import com.metrolist.music.ui.theme.pageRaisedColor
 import kotlin.random.Random
 
 /**
- * The shuffle switch next to a list's play button. Like the one in Up next it only turns the
- * player's shuffle on or off; it never starts playback.
+ * The shuffle switch next to a list's play button. Like the one in Up next it only steps through
+ * the player's shuffle modes; it never starts playback.
  */
 @Composable
 fun ShuffleModeButton(
@@ -41,7 +42,8 @@ fun ShuffleModeButton(
     enabled: Boolean = true,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
-    val shuffleOn by playerConnection.shuffleModeEnabled.collectAsStateWithLifecycle()
+    val shuffleMode by playerConnection.shuffleMode.collectAsStateWithLifecycle(ShuffleMode.OFF)
+    val shuffleOn = shuffleMode != ShuffleMode.OFF
     val background by animateColorAsState(
         if (shuffleOn) {
             MaterialTheme.colorScheme.onBackground.copy(alpha = 0.9f)
@@ -55,7 +57,7 @@ fun ShuffleModeButton(
         label = "shuffleTint",
     )
     Surface(
-        onClick = { playerConnection.player.shuffleModeEnabled = !shuffleOn },
+        onClick = playerConnection.service::cycleShuffleMode,
         enabled = enabled,
         shape = CircleShape,
         color = background,
@@ -66,8 +68,8 @@ fun ShuffleModeButton(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                painter = painterResource(R.drawable.shuffle),
-                contentDescription = stringResource(R.string.shuffle),
+                painter = painterResource(if (shuffleMode == ShuffleMode.TEMPO) R.drawable.player_shuffle_tempo else R.drawable.shuffle),
+                contentDescription = stringResource(shuffleMode.label),
                 tint = tint,
                 modifier = Modifier.size(24.dp),
             )

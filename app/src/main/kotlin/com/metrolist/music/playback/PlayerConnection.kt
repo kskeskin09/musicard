@@ -192,6 +192,14 @@ class PlayerConnection(
     val currentWindowIndex = MutableStateFlow(-1)
 
     val shuffleModeEnabled = MutableStateFlow(false)
+    val shuffleMode =
+        combine(shuffleModeEnabled, service.tempoShuffle) { shuffle, tempo ->
+            when {
+                !shuffle -> ShuffleMode.OFF
+                tempo -> ShuffleMode.TEMPO
+                else -> ShuffleMode.SHUFFLE
+            }
+        }
     val repeatMode = MutableStateFlow(REPEAT_MODE_OFF)
 
     val canSkipPrevious = MutableStateFlow(true)

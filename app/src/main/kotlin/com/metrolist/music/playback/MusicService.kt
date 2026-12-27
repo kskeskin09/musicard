@@ -45,6 +45,7 @@ import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.FlagSet
 import androidx.media3.common.Player
 import androidx.media3.common.Player.EVENT_POSITION_DISCONTINUITY
 import androidx.media3.common.Player.EVENT_TIMELINE_CHANGED
@@ -165,6 +166,7 @@ import com.metrolist.music.constants.ScrobbleDelaySecondsKey
 import com.metrolist.music.constants.ScrobbleMinSongDurationKey
 import com.metrolist.music.constants.ShowLyricsKey
 import com.metrolist.music.constants.ShuffleModeKey
+import com.metrolist.music.constants.TempoShuffleKey
 import com.metrolist.music.constants.ShufflePlaylistFirstKey
 import com.metrolist.music.constants.SimilarContent
 import com.metrolist.music.constants.SkipSilenceInstantKey
@@ -201,6 +203,10 @@ import com.metrolist.music.models.toMediaMetadata
 import com.metrolist.music.playback.alarm.MusicAlarmScheduler
 import com.metrolist.music.playback.alarm.MusicAlarmStore
 import com.metrolist.music.playback.audio.SilenceDetectorAudioProcessor
+import com.metrolist.music.playback.dj.DjTransition
+import com.metrolist.music.playback.dj.SongBeatReader
+import com.metrolist.music.playback.dj.SongTempos
+import com.metrolist.music.playback.dj.TempoShuffler
 import com.metrolist.music.playback.queues.EmptyQueue
 import com.metrolist.music.playback.sponsorblock.observeSponsorBlockSkipping
 import com.metrolist.music.utils.aiblock.AiArtistBlocklist
@@ -257,6 +263,9 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import timber.log.Timber
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 import java.io.ObjectInputStream
 import java.io.ObjectOutputStream
 import java.time.LocalDateTime
@@ -322,6 +331,88 @@ class MusicService :
     private var crossfadeDuration = 5000f
     private var crossfadeGapless = true
     private var crossfadeMessage: PlayerMessage? = null
+
+    private var djJob: Job? = null
+    private var djGlideJob: Job? = null
+    private var djSpeed: DjSpeed? = null
+
+    /** How long the next song takes to be heard after it is told to play, learned as songs change. */
+    private var djStartLatencyMs = 60.0
+
+    private val songBeatReader by lazy {
+        SongBeatReader(
+            CacheDataSource
+                .Factory()
+                .setCache(downloadCache)
+                .setCacheWriteDataSinkFactory(null)
+                .setUpstreamDataSourceFactory(
+                    CacheDataSource
+                        .Factory()
+                        .setCache(playerCache)
+                        .setCacheWriteDataSinkFactory(null),
+                ),
+            ExtractorsFactory { arrayOf(MatroskaExtractor(), FragmentedMp4Extractor(), Mp4Extractor()) },
+            songTempos,
+        )
+    }
+
+    private val songTempos by lazy { SongTempos(filesDir.resolve(SONG_TEMPOS_FILE)) }
+
+    /** Not counted as stream traffic, which tells whether the playing song still loads. */
+    private val lightSourceFactory by lazy { createHttpDataSourceFactory(listener = null) }
+
+    private val _tempoShuffle = MutableStateFlow(false)
+
+    /** Only means something while shuffle is on. */
+    val tempoShuffle = _tempoShuffle.asStateFlow()
+
+    /** Songs added with "Play next" that haven't played yet; tempo shuffle leaves them in place. */
+    private val pinnedNextIds = HashSet<String>()
+
+    private val tempoShuffler by lazy {
+        TempoShuffler(
+            scope = scope,
+            player = { player },
+            beats = songBeatReader,
+            tempos = songTempos,
+            loadStart = ::loadLightSongStart,
+            mayFetch = {
+                isNetworkConnected.value && !connectivityManager.isActiveNetworkMetered && !stallTracker.isStallingRepeatedly()
+            },
+            isPinned = { it in pinnedNextIds },
+            isSuggestion = { cachedShufflePlaylistFirst && it in automixSongIds },
+        )
+    }
+
+    private val isTempoShuffling: Boolean
+        get() = _tempoShuffle.value && player.shuffleModeEnabled && listenTogetherManager.roomState.value == null
+
+    /** Off, shuffle, tempo shuffle, and off again. */
+    fun cycleShuffleMode() {
+        when {
+            !player.shuffleModeEnabled -> player.shuffleModeEnabled = true
+            !_tempoShuffle.value -> {
+                setTempoShuffle(true)
+                Toast.makeText(this, R.string.tempo_shuffle_on, Toast.LENGTH_SHORT).show()
+            }
+            else -> player.shuffleModeEnabled = false
+        }
+    }
+
+    private fun setTempoShuffle(enabled: Boolean) {
+        if (_tempoShuffle.value == enabled) return
+        _tempoShuffle.value = enabled
+        if (isTempoShuffling) tempoShuffler.start() else tempoShuffler.stop()
+        scheduleCrossfade()
+        updateNotification()
+        if (dataStore.get(RememberShuffleAndRepeatKey, true)) {
+            scope.launch { safeDataStoreEdit { it[TempoShuffleKey] = enabled } }
+        }
+    }
+
+    /** The tempo and pitch the user chose. The player's own differ for a moment during a DJ transition. */
+    val userPlaybackParameters: PlaybackParameters
+        get() = djSpeed?.takeIf { it.isInCharge }?.base ?: player.playbackParameters
 
     private val secondaryPlayerListener =
         object : Player.Listener {
@@ -785,6 +876,7 @@ class MusicService :
             service = this@MusicService
             toggleLike = ::toggleLike
             toggleStartRadio = ::toggleStartRadio
+            cycleShuffle = ::cycleShuffleMode
             toggleLibrary = ::toggleLibrary
             addToTargetPlaylist = ::addToTargetPlaylist
         }
@@ -803,6 +895,7 @@ class MusicService :
         player.repeatMode = startupPrefs!![RepeatModeKey] ?: REPEAT_MODE_OFF
 
         if (startupPrefs!![RememberShuffleAndRepeatKey] ?: true) {
+            _tempoShuffle.value = startupPrefs!![ShuffleModeKey] == true && startupPrefs!![TempoShuffleKey] == true
             player.shuffleModeEnabled = startupPrefs!![ShuffleModeKey] ?: false
         }
 
@@ -1085,9 +1178,10 @@ class MusicService :
         combine(
             dataStore.data.map { it[AudioOffload] ?: false },
             dataStore.data.map { it[CrossfadeEnabledKey] ?: false },
-        ) { offloadPref, crossfadeEnabled ->
-            // Force disable offload if crossfade is enabled to prevent volume ramp issues
-            if (crossfadeEnabled) false else offloadPref
+            _tempoShuffle,
+        ) { offloadPref, crossfadeEnabled, tempoShuffle ->
+            // Force disable offload if songs are blended to prevent volume ramp issues
+            if (crossfadeEnabled || tempoShuffle) false else offloadPref
         }.distinctUntilChanged()
             .collectLatest(scope) { useOffload ->
                 player.setOffloadEnabled(useOffload)
@@ -1120,7 +1214,7 @@ class MusicService :
                 val repeatMode = player.repeatMode
                 val shuffleModeEnabled = player.shuffleModeEnabled
                 val shuffleOrder = player.shuffleOrder
-                val playbackParameters = player.playbackParameters
+                val playbackParameters = userPlaybackParameters
                 val volume = player.volume
                 val mediaItems = List(player.mediaItemCount) { index ->
                     player.getMediaItemAt(index)
@@ -1298,20 +1392,22 @@ class MusicService :
 
         combine(
             dataStore.data.map { prefs ->
-                Triple(
-                    prefs[CrossfadeEnabledKey] ?: false,
-                    prefs[CrossfadeDurationKey] ?: 5f,
-                    prefs[CrossfadeGaplessKey] ?: true,
+                CrossfadeSettings(
+                    enabled = prefs[CrossfadeEnabledKey] ?: false,
+                    durationSeconds = prefs[CrossfadeDurationKey] ?: 5f,
+                    skipGapless = prefs[CrossfadeGaplessKey] ?: true,
                 )
             },
             listenTogetherManager.roomState,
-        ) { (enabled, duration, gapless), roomState ->
-            Triple(enabled && roomState == null, duration, gapless)
+        ) { settings, roomState ->
+            settings.copy(enabled = settings.enabled && roomState == null)
         }.distinctUntilChanged()
-            .collect(scope) { (enabled, duration, gapless) ->
-                crossfadeEnabled = enabled
-                crossfadeDuration = duration * 1000f // Convert to ms
-                crossfadeGapless = gapless
+            .collect(scope) { settings ->
+                crossfadeEnabled = settings.enabled
+                crossfadeDuration = settings.durationSeconds * 1000f // Convert to ms
+                crossfadeGapless = settings.skipGapless
+                // Applies to the song that is already playing too.
+                if (::player.isInitialized) scheduleCrossfade()
             }
 
         // Observe and cache common preferences to avoid runBlocking reads in playback callbacks
@@ -1512,14 +1608,14 @@ class MusicService :
         if (prefs != null) {
             val offload = prefs[AudioOffload] ?: false
             val crossfade = prefs[CrossfadeEnabledKey] ?: false
-            player.setOffloadEnabled(if (crossfade) false else offload)
+            player.setOffloadEnabled(if (crossfade || _tempoShuffle.value) false else offload)
             player.skipSilenceEnabled = prefs[SkipSilenceKey] ?: false
         } else {
             player.apply {
                 runBlocking {
                     val offload = dataStore.get(AudioOffload, false)
                     val crossfade = dataStore.get(CrossfadeEnabledKey, false)
-                    setOffloadEnabled(if (crossfade) false else offload)
+                    setOffloadEnabled(if (crossfade || _tempoShuffle.value) false else offload)
                     skipSilenceEnabled = dataStore.get(SkipSilenceKey, false)
                 }
             }
@@ -1829,8 +1925,22 @@ class MusicService :
                 ).setSessionCommand(CommandToggleRepeatMode)
 
             NotificationButton.SHUFFLE -> builder
-                .setDisplayName(getString(if (player.shuffleModeEnabled) R.string.action_shuffle_off else R.string.action_shuffle_on))
-                .setIconResId(if (player.shuffleModeEnabled) R.drawable.player_shuffle else R.drawable.player_shuffle_off)
+                .setDisplayName(
+                    getString(
+                        // What a press does next.
+                        when {
+                            !player.shuffleModeEnabled -> R.string.action_shuffle_on
+                            !_tempoShuffle.value -> R.string.tempo_shuffle
+                            else -> R.string.action_shuffle_off
+                        },
+                    ),
+                ).setIconResId(
+                    when {
+                        !player.shuffleModeEnabled -> R.drawable.player_shuffle_off
+                        _tempoShuffle.value -> R.drawable.player_shuffle_tempo
+                        else -> R.drawable.player_shuffle
+                    },
+                )
                 .setSessionCommand(CommandToggleShuffle)
 
             NotificationButton.SEEK_BACK_5 -> builder
@@ -2410,6 +2520,8 @@ class MusicService :
         // suggestions after its end, they belong to its mix.
         val inMix = player.currentMediaItem?.mediaId in automixSongIds
         items.forEach { if (inMix) automixSongIds.add(it.mediaId) else automixSongIds.remove(it.mediaId) }
+
+        items.forEach { pinnedNextIds.add(it.mediaId) }
 
         val insertIndex = player.currentMediaItemIndex + 1
         val shuffleEnabled = player.shuffleModeEnabled
@@ -3099,6 +3211,8 @@ class MusicService :
         }
         newMediaId?.let { playedLog.remove(it) }
         lastTransitionedMediaId = newMediaId
+        newMediaId?.let { pinnedNextIds.remove(it) }
+        if (isTempoShuffling) tempoShuffler.refresh()
         newMediaId?.let(songUrlCache::clientName)?.let { currentStreamClient.value = it }
         initialBufferRecoveryJob?.cancel()
         initialBufferRecoveryJob = null
@@ -3372,6 +3486,7 @@ class MusicService :
         if (events.containsAny(EVENT_TIMELINE_CHANGED, Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED, Player.EVENT_REPEAT_MODE_CHANGED)) {
             lyricsPrefetchQueueVersion.value++
         }
+        if (events.contains(EVENT_TIMELINE_CHANGED) && isTempoShuffling) tempoShuffler.onQueueChanged()
         if (events.containsAny(
                 EVENT_TIMELINE_CHANGED,
                 Player.EVENT_MEDIA_ITEM_TRANSITION,
@@ -3384,6 +3499,7 @@ class MusicService :
         }
 
         if (events.containsAny(Player.EVENT_IS_PLAYING_CHANGED)) {
+            if (isTempoShuffling) tempoShuffler.refresh()
             updateWidgetUI(player.isPlaying)
             if (player.isPlaying) {
                 discordIntentionalDisconnect = false
@@ -3415,6 +3531,7 @@ class MusicService :
     }
 
     override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+        if (!shuffleModeEnabled) setTempoShuffle(false)
         updateNotification()
         if (shuffleModeEnabled) {
             if (player.mediaItemCount == 0) return
@@ -3545,6 +3662,8 @@ class MusicService :
 
     override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
         super.onPlaybackParametersChanged(playbackParameters)
+        // The small tempo changes of a DJ transition are not the user's.
+        if (djSpeed?.isInCharge == true) return
         if (playbackParameters.speed != lastPlaybackSpeed) {
             Timber.tag("DiscordSvc").d("onPlaybackParametersChanged: speed changed %s -> %s", lastPlaybackSpeed, playbackParameters.speed)
             lastPlaybackSpeed = playbackParameters.speed
@@ -4147,6 +4266,24 @@ class MusicService :
         }
     }
 
+    private fun createHttpDataSourceFactory(listener: TransferListener?): DataSource.Factory =
+        DefaultDataSource.Factory(
+            this,
+            OkHttpDataSource.Factory(
+                OkHttpClient
+                    .Builder()
+                    .proxy(YouTube.proxy)
+                    .proxyAuthenticator { _, response ->
+                        YouTube.proxyAuth?.let { auth ->
+                            response.request
+                                .newBuilder()
+                                .header("Proxy-Authorization", auth)
+                                .build()
+                        } ?: response.request
+                    }.build(),
+            ).setTransferListener(listener),
+        )
+
     private fun createCacheDataSource(): CacheDataSource.Factory =
         CacheDataSource
             .Factory()
@@ -4156,22 +4293,7 @@ class MusicService :
                     .Factory()
                     .setCache(playerCache)
                     .setUpstreamDataSourceFactory(
-                        DefaultDataSource.Factory(
-                            this,
-                            OkHttpDataSource.Factory(
-                                OkHttpClient
-                                    .Builder()
-                                    .proxy(YouTube.proxy)
-                                    .proxyAuthenticator { _, response ->
-                                        YouTube.proxyAuth?.let { auth ->
-                                            response.request
-                                                .newBuilder()
-                                                .header("Proxy-Authorization", auth)
-                                                .build()
-                                        } ?: response.request
-                                    }.build(),
-                            ).setTransferListener(streamTransferListener),
-                        ),
+                        createHttpDataSourceFactory(streamTransferListener),
                     ),
             ).setCacheWriteDataSinkFactory(null)
             .setFlags(FLAG_IGNORE_CACHE_ON_ERROR)
@@ -4281,7 +4403,7 @@ class MusicService :
 
         // ExoPlayer must be accessed on the main thread
         val (currentPosition, speed) = withContext(Dispatchers.Main.immediate) {
-            player.currentPosition to player.playbackParameters.speed
+            player.currentPosition to userPlaybackParameters.speed
         }
         val adjustedTime = (currentPosition / speed).toLong()
         val now = System.currentTimeMillis()
@@ -4363,7 +4485,7 @@ class MusicService :
             val fetchedArtistThumbnail = fetched.artists.firstOrNull()?.thumbnailUrl
 
             val (freshPosition, freshSpeed, freshIsPlaying) = withContext(Dispatchers.Main.immediate) {
-                Triple(player.currentPosition, player.playbackParameters.speed, player.isPlaying)
+                Triple(player.currentPosition, userPlaybackParameters.speed, player.isPlaying)
             }
             val freshAdjustedTime = (freshPosition / freshSpeed).toLong()
             val freshNow = System.currentTimeMillis()
@@ -4559,6 +4681,62 @@ class MusicService :
         } finally {
             runCatching { dataSource.close() }
         }
+    }
+
+    /**
+     * The first half minute of a song in the lightest quality (about 250 KB), to find its tempo. It
+     * stays out of the song cache, whose pieces must all be of one quality.
+     */
+    private fun loadLightSongStart(mediaId: String): ByteArray {
+        val playback =
+            runBlocking(Dispatchers.IO) {
+                InnerTubeXPlayer.playerResponseForPlayback(
+                    mediaId,
+                    audioQuality = com.metrolist.music.constants.AudioQuality.LOW,
+                    connectivityManager = connectivityManager,
+                )
+            }.getOrThrow()
+        // A little extra, as the bitrate is not the same all through the song.
+        val wanted =
+            (playback.format.bitrate / 8L * SongBeatReader.SHORT_PIECE_MS / 1000 * 13 / 10)
+                .coerceAtMost(playback.format.contentLength ?: Long.MAX_VALUE)
+                .coerceIn(1, MAX_LIGHT_START_BYTES)
+        val inPieces = playback.requireBoundedRange || playback.useRangeChunks
+        val stream =
+            CachedStreamUrl(
+                url = if (inPieces) playback.streamUrl else fullSpeedStreamUrl(playback.streamUrl, wanted),
+                requestHeaders = playback.streamHeaders,
+                clientName = playback.streamClient,
+                requireBoundedRange = playback.requireBoundedRange,
+                rangeChunkSizeBytes = playback.rangeChunkSizeBytes,
+                useRangeChunks = playback.useRangeChunks,
+            )
+        val bytes = java.io.ByteArrayOutputStream(wanted.toInt())
+        val dataSource = lightSourceFactory.createDataSource()
+        while (bytes.size() < wanted) {
+            val position = bytes.size().toLong()
+            val spec =
+                androidx.media3.datasource.DataSpec
+                    .Builder()
+                    .setUri(mediaId)
+                    .setPosition(position)
+                    .setLength(wanted - position)
+                    .build()
+                    .withResolvedStream(stream)
+            try {
+                dataSource.open(spec)
+                val buffer = ByteArray(32 * 1024)
+                while (true) {
+                    val read = dataSource.read(buffer, 0, buffer.size)
+                    if (read == C.RESULT_END_OF_INPUT) break
+                    bytes.write(buffer, 0, read)
+                }
+            } finally {
+                runCatching { dataSource.close() }
+            }
+            if (bytes.size().toLong() == position) break
+        }
+        return bytes.toByteArray()
     }
 
     /** Removes a song from the song cache (never from downloads). */
@@ -5189,6 +5367,8 @@ class MusicService :
         crossfadeMessage = null
         crossfadeJob?.cancel()
         crossfadeJob = null
+        djJob?.cancel()
+        djGlideJob?.cancel()
         secondaryPlayer?.let { pendingPlayer ->
             pendingPlayer.removeListener(secondaryPlayerListener)
             releaseExoPlayer(pendingPlayer)
@@ -5232,6 +5412,8 @@ class MusicService :
         taskCleared = true
         crossfadeJob?.cancel()
         crossfadeJob = null
+        djJob?.cancel()
+        djGlideJob?.cancel()
         crossfadeMessage?.cancel()
         // Remote playback (Cast) is independent of the local ExoPlayer; ending the session
         // is required or audio keeps playing on the Cast device.
@@ -5707,7 +5889,8 @@ class MusicService :
         newPosition: Player.PositionInfo,
         reason: Int,
     ) {
-        if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+        // A song that followed without a crossfade (a gapless album) still needs its own.
+        if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
             scheduleCrossfade()
         }
     }
@@ -5715,22 +5898,32 @@ class MusicService :
     private fun scheduleCrossfade() {
         crossfadeMessage?.cancel()
         crossfadeMessage = null
-        
-        val mediaCrossfadeDuration = crossfadeDuration.toLong()
+        djJob?.cancel()
+        djJob = null
+        discardPreparedPlayer()
 
-        if (!crossfadeEnabled || crossfadeDuration <= 0f || player.duration == C.TIME_UNSET || player.duration <= mediaCrossfadeDuration) return
-        if (crossfadeGapless && isNextItemGapless()) return
+        val duration = player.duration
+        if (duration == C.TIME_UNSET) return
         if (!player.hasNextMediaItem() && player.repeatMode != REPEAT_MODE_ONE) return
 
-        val triggerTime = player.duration - mediaCrossfadeDuration
-        val mediaTimeRemaining = triggerTime - player.currentPosition
-        if (mediaTimeRemaining <= 0) return
+        val crossfadeTime =
+            (duration - crossfadeDuration.toLong()).takeIf {
+                crossfadeEnabled && crossfadeDuration > 0f && it > 0 && it > player.currentPosition &&
+                    !(crossfadeGapless && isNextItemGapless())
+            }
+        crossfadeTime?.let(::scheduleCrossfadeAt)
+        if (isTempoShuffling && player.playWhenReady && player.repeatMode != REPEAT_MODE_ONE) {
+            djJob = scope.launch { prepareDjTransition(crossfadeTime) }
+        }
+    }
 
+    private fun mayCrossfadeNow(): Boolean = player.isPlaying && sleepTimer?.pauseWhenSongEnd != true
+
+    private fun scheduleCrossfadeAt(triggerTime: Long) {
         val targetMediaId = player.currentMediaItem?.mediaId
 
         crossfadeMessage = player.createMessage { _, _ ->
-            val timer = sleepTimer
-            if (player.isPlaying && player.currentMediaItem?.mediaId == targetMediaId && (timer == null || !timer.pauseWhenSongEnd)) {
+            if (mayCrossfadeNow() && player.currentMediaItem?.mediaId == targetMediaId) {
                 startCrossfade()
             }
         }.apply {
@@ -5738,6 +5931,96 @@ class MusicService :
             setPosition(triggerTime)
             send()
         }
+    }
+
+    /**
+     * Near the end of the song, looks for a way to blend the next one in on the beat, in the last
+     * part of the song. Until one is found the plain crossfade at [crossfadeTime] stays scheduled, if
+     * there is to be one.
+     */
+    private suspend fun prepareDjTransition(crossfadeTime: Long?) {
+        val current = player.currentMediaItem ?: return
+        val duration = player.duration
+        if (current.metadata?.isEpisode == true) return
+        waitForPosition(DjTransition.earliestStartMs(duration.toDouble()).toLong() - DJ_LOOKUP_LEAD_MS)
+        while (player.currentPosition < duration - DJ_PREPARE_LEAD_MS) {
+            val next = nextMediaItem() ?: return
+            if (next.metadata?.isEpisode != true) {
+                val transition =
+                    withContext(Dispatchers.Default) {
+                        val ending = songBeatReader.ending(current.mediaId, duration) { isActive }?.grid
+                        val beginning = ending?.let { songBeatReader.beginning(next.mediaId) { isActive }?.grid }
+                        beginning?.let { DjTransition.plan(ending, duration.toDouble(), it, DJ_BLEND_MS) }
+                    }
+                if (transition != null && transition.outMs > player.currentPosition + DJ_MIN_PREPARE_MS) {
+                    Timber.tag(TAG).d("DJ transition into ${next.mediaId}: $transition")
+                    waitForPosition(transition.outMs.toLong() - DJ_PREPARE_LEAD_MS)
+                    if (nextMediaItem()?.mediaId == next.mediaId) {
+                        startDjTransition(transition, crossfadeTime)
+                        return
+                    }
+                }
+            }
+            // The next song may still be loading, or the user may pick another one.
+            delay(DJ_RETRY_MS)
+        }
+    }
+
+    private suspend fun startDjTransition(
+        transition: DjTransition,
+        crossfadeTime: Long?,
+    ) {
+        if (isCrossfading) return
+        crossfadeMessage?.cancel()
+        crossfadeMessage = null
+
+        val base = userPlaybackParameters
+        val songs = mediaIds(player)
+        val prepared =
+            prepareSecondaryPlayer(
+                index = player.nextMediaItemIndex,
+                positionMs = transition.inMs.toLong(),
+                parameters = PlaybackParameters((base.speed * transition.tempoRatio).toFloat(), base.pitch),
+                play = false,
+            )
+        waitForPosition((transition.outMs - djStartLatencyMs * base.speed).toLong())
+
+        val isReady = prepared != null && prepared === secondaryPlayer && prepared.playbackState == Player.STATE_READY
+        if (isReady && mayCrossfadeNow() && base == player.playbackParameters && songs == mediaIds(player)) {
+            performCrossfadeSwap(transition)
+            return
+        }
+        Timber.tag(TAG).d("DJ transition dropped")
+        discardPreparedPlayer()
+        if (crossfadeTime == null) return
+        if (player.currentPosition < crossfadeTime) {
+            scheduleCrossfadeAt(crossfadeTime)
+        } else if (mayCrossfadeNow()) {
+            startCrossfade()
+        }
+    }
+
+    private fun mediaIds(player: Player) = List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId }
+
+    private fun nextMediaItem(): MediaItem? =
+        player.nextMediaItemIndex.takeIf { it != C.INDEX_UNSET }?.let(player::getMediaItemAt)
+
+    private suspend fun waitForPosition(positionMs: Long) {
+        while (true) {
+            val speed = player.playbackParameters.speed.coerceAtLeast(0.01f)
+            val remaining = ((positionMs - player.currentPosition) / speed).toLong()
+            if (remaining <= 0) return
+            // Long waits are cut short, as the speed can change; the last bit is checked closely.
+            delay(if (remaining > 400) (remaining - 200).coerceAtMost(5_000) else remaining.coerceAtMost(5))
+        }
+    }
+
+    private fun discardPreparedPlayer() {
+        secondaryPlayer?.let {
+            it.removeListener(secondaryPlayerListener)
+            releaseExoPlayer(it)
+        }
+        secondaryPlayer = null
     }
 
     private fun isNextItemGapless(): Boolean {
@@ -5751,57 +6034,63 @@ class MusicService :
     private fun startCrossfade() {
         if (isCrossfading) return
 
-        val repeatMode = player.repeatMode
-        val shuffleModeEnabled = player.shuffleModeEnabled
-
         // For repeat-one, crossfade back into the same track
         val targetIndex =
-            if (repeatMode == REPEAT_MODE_ONE) {
+            if (player.repeatMode == REPEAT_MODE_ONE) {
                 player.currentMediaItemIndex
             } else {
                 player.nextMediaItemIndex
             }
         if (targetIndex == C.INDEX_UNSET) return
 
-        secondaryPlayer = createExoPlayer()
-        val secPlayer = secondaryPlayer!!
-        secPlayer.addListener(secondaryPlayerListener)
-
-        val itemCount = player.mediaItemCount
-        val items = mutableListOf<MediaItem>()
-        for (i in 0 until itemCount) {
-            items.add(player.getMediaItemAt(i))
-        }
-
-        secPlayer.setMediaItems(items)
-        secPlayer.seekTo(targetIndex, 0)
-        secPlayer.volume = 0f
-
-        secPlayer.setPlaybackParameters(player.playbackParameters)
-
-        secPlayer.repeatMode = repeatMode
-        secPlayer.shuffleModeEnabled = shuffleModeEnabled
-        secPlayer.setShuffleOrder(player.shuffleOrder)
-        secPlayer.playbackParameters = player.playbackParameters
-
-        try {
-            secPlayer.prepare()
-            secPlayer.playWhenReady = true
-        } catch (e: Exception) {
-            Timber.tag(TAG).e(e, "Failed to prepare secondary player for crossfade")
-            secPlayer.removeListener(secondaryPlayerListener)
-            releaseExoPlayer(secPlayer)
-            secondaryPlayer = null
-            return
-        }
-
+        prepareSecondaryPlayer(targetIndex, positionMs = 0, parameters = userPlaybackParameters, play = true) ?: return
         performCrossfadeSwap()
     }
 
-    private fun performCrossfadeSwap() {
+    /** Loads the queue into a second player, silent and standing at [index]. */
+    private fun prepareSecondaryPlayer(
+        index: Int,
+        positionMs: Long,
+        parameters: PlaybackParameters,
+        play: Boolean,
+    ): ExoPlayer? {
+        val secPlayer = createExoPlayer()
+        secondaryPlayer = secPlayer
+        secPlayer.addListener(secondaryPlayerListener)
+        secPlayer.setMediaItems(List(player.mediaItemCount) { player.getMediaItemAt(it) })
+        secPlayer.seekTo(index, positionMs)
+        secPlayer.volume = 0f
+        secPlayer.playbackParameters = parameters
+        copyPlayOrder(secPlayer)
+
+        try {
+            secPlayer.prepare()
+            secPlayer.playWhenReady = play
+        } catch (e: Exception) {
+            Timber.tag(TAG).e(e, "Failed to prepare secondary player for crossfade")
+            discardPreparedPlayer()
+            return null
+        }
+        return secPlayer
+    }
+
+    private fun copyPlayOrder(target: ExoPlayer) {
+        target.repeatMode = player.repeatMode
+        target.shuffleModeEnabled = player.shuffleModeEnabled
+        if (target.shuffleOrder !== player.shuffleOrder) target.setShuffleOrder(player.shuffleOrder)
+    }
+
+    /** With a [transition] the next player is ready but not playing yet, and is started here. */
+    private fun performCrossfadeSwap(transition: DjTransition? = null) {
         isCrossfading = true
         val nextPlayer = secondaryPlayer ?: return
         val currentPlayer = player
+        djGlideJob?.cancel()
+        djSpeed = null
+        if (transition != null) {
+            copyPlayOrder(nextPlayer)
+            djSpeed = DjSpeed(nextPlayer, base = currentPlayer.playbackParameters)
+        }
 
         fadingPlayer = currentPlayer
         player = nextPlayer
@@ -5838,6 +6127,7 @@ class MusicService :
         nextPlayer.removeListener(secondaryPlayerListener)
         nextPlayer.addListener(this)
         sleepTimer?.let { nextPlayer.addListener(it) }
+        if (transition != null) nextPlayer.play()
 
         sleepTimer?.player = player
 
@@ -5852,6 +6142,18 @@ class MusicService :
         // reached onMediaItemTransition. Re-fire it manually now that the swap is done
         // so metadata recovery, cache marking, scrobbling, and normalization all run.
         onMediaItemTransition(player.currentMediaItem, Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
+        if (transition != null) {
+            // This player finished loading its queue before anyone listened, so say it now.
+            onEvents(
+                player,
+                Player.Events(
+                    FlagSet
+                        .Builder()
+                        .addAll(EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION, EVENT_POSITION_DISCONTINUITY)
+                        .build(),
+                ),
+            )
+        }
 
         val previousAudioSessionId = fadingPlayer?.audioSessionId ?: C.AUDIO_SESSION_ID_UNSET
 
@@ -5859,6 +6161,13 @@ class MusicService :
 
         crossfadeJob =
             scope.launch {
+                if (transition != null) {
+                    val songId = nextPlayer.currentMediaItem?.mediaId
+                    blendOnBeat(transition, songId)
+                    cleanupCrossfade(fadingPlayerSessionId = previousAudioSessionId)
+                    djGlideJob = scope.launch { glideToNormalSpeed(songId) }
+                    return@launch
+                }
                 val speed = fadingPlayer?.playbackParameters?.speed?.coerceAtLeast(0.01f) ?: 1f
                 val duration = (crossfadeDuration / speed).toLong()
                 val steps = 20
@@ -5900,6 +6209,75 @@ class MusicService :
             }
     }
 
+    /** Fades from the old to the new song while holding the new one on the old one's beat. */
+    private suspend fun blendOnBeat(
+        transition: DjTransition,
+        songId: String?,
+    ) {
+        val incoming = player
+        val outgoing = fadingPlayer ?: return
+        val speed = djSpeed ?: return
+        val volume = outgoing.volume
+        val errors = ArrayList<Double>()
+        var measured = false
+        // Reported positions are only right once the audio output has settled.
+        var ticksToSkip = DJ_SETTLE_TICKS
+
+        while (incoming.currentMediaItem?.mediaId == songId) {
+            if (!incoming.isPlaying) {
+                errors.clear()
+                ticksToSkip = DJ_SETTLE_TICKS
+                delay(100)
+                continue
+            }
+            val outPosition = outgoing.currentPosition.toDouble()
+            val inPosition = incoming.currentPosition.toDouble()
+            val progress = (outPosition - transition.outMs) / transition.durationMs
+            if (progress >= 1 || outgoing.playbackState != Player.STATE_READY) break
+            // Both songs together stay equally loud.
+            val angle = progress.coerceAtLeast(0.0) * Math.PI / 2
+            incoming.volume = volume * sin(angle).toFloat()
+            outgoing.volume = volume * cos(angle).toFloat()
+
+            if (ticksToSkip > 0) {
+                ticksToSkip--
+            } else {
+                errors.add(transition.beatErrorMs(outPosition, inPosition))
+                if (errors.size == DJ_ERROR_SAMPLES) {
+                    val error = errors.sorted()[errors.size / 2]
+                    errors.clear()
+                    if (!measured) {
+                        measured = true
+                        val late = -transition.startErrorMs(outPosition, inPosition) / speed.base.speed
+                        djStartLatencyMs = (djStartLatencyMs + late).coerceIn(0.0, 500.0)
+                    }
+                    Timber.tag(TAG).d("DJ transition is %.0f ms off the beat", error)
+                    val nudge = if (abs(error) < DJ_GOOD_ERROR_MS) 0.0 else (error / 2_000).coerceIn(-0.03, 0.03)
+                    speed.set(transition.tempoRatio * (1 - nudge))
+                }
+            }
+            delay(DJ_TICK_MS)
+        }
+        incoming.volume = volume
+        outgoing.volume = 0f
+    }
+
+    /** Brings the new song from the old one's tempo back to its own, too slowly to notice. */
+    private suspend fun glideToNormalSpeed(songId: String?) {
+        val speed = djSpeed ?: return
+        val from = speed.ratio
+        try {
+            for (step in 1 until DJ_GLIDE_STEPS) {
+                if (speed.player.currentMediaItem?.mediaId != songId) break
+                delay(DJ_GLIDE_STEP_MS)
+                speed.set(from + (1 - from) * step / DJ_GLIDE_STEPS)
+            }
+        } finally {
+            speed.set(1.0)
+            if (djSpeed === speed) djSpeed = null
+        }
+    }
+
     private fun cleanupCrossfade(fadingPlayerSessionId: Int = C.AUDIO_SESSION_ID_UNSET) {
         fadingPlayer?.let { previousPlayer ->
             previousPlayer.stop()
@@ -5927,7 +6305,48 @@ class MusicService :
         player.release()
     }
 
+    private data class CrossfadeSettings(
+        val enabled: Boolean,
+        val durationSeconds: Float,
+        val skipGapless: Boolean,
+    )
+
+    /** Speeds [player] up or down for a DJ transition, on top of the speed the user chose. */
+    private class DjSpeed(
+        val player: ExoPlayer,
+        val base: PlaybackParameters,
+    ) {
+        private var applied = player.playbackParameters
+        val ratio: Double get() = applied.speed.toDouble() / base.speed
+
+        /** False once the user has changed the speed. */
+        val isInCharge: Boolean get() = player.playbackParameters == applied
+
+        fun set(ratio: Double) {
+            if (!isInCharge) return
+            val wanted = if (ratio == 1.0) base else PlaybackParameters((base.speed * ratio).toFloat(), base.pitch)
+            if (wanted == applied) return
+            applied = wanted
+            player.playbackParameters = wanted
+        }
+    }
+
     companion object {
+        /** Beats are looked up this long before the crossfade, when the next song is loaded. */
+        private const val DJ_BLEND_MS = 8_000.0
+        private const val SONG_TEMPOS_FILE = "song_tempos.txt"
+        private const val MAX_LIGHT_START_BYTES = 1_000_000L
+        private const val DJ_LOOKUP_LEAD_MS = 45_000L
+        private const val DJ_PREPARE_LEAD_MS = 8_000L
+        private const val DJ_MIN_PREPARE_MS = 3_000L
+        private const val DJ_RETRY_MS = 5_000L
+        private const val DJ_TICK_MS = 40L
+        private const val DJ_SETTLE_TICKS = 10
+        private const val DJ_ERROR_SAMPLES = 9
+        private const val DJ_GOOD_ERROR_MS = 8.0
+        private const val DJ_GLIDE_STEPS = 16
+        private const val DJ_GLIDE_STEP_MS = 500L
+
         /** A play counts (history, stats, YouTube history) after 15 seconds of listening. */
         const val HISTORY_THRESHOLD_MS = 15_000L
         private const val AUDIO_OUTPUT_CHANNEL_ID = "audio_output_prompt"

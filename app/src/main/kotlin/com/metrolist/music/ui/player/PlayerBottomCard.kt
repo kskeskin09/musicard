@@ -75,6 +75,7 @@ import androidx.media3.common.Player
 import coil3.compose.AsyncImage
 import com.metrolist.music.LocalPlayerConnection
 import com.metrolist.music.R
+import com.metrolist.music.playback.ShuffleMode
 import com.metrolist.music.ui.utils.fadingEdge
 import com.metrolist.music.extensions.metadata
 import com.metrolist.music.extensions.toggleRepeatMode
@@ -458,7 +459,7 @@ private fun UpNextActions(
     onMoreClick: () -> Unit,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
-    val shuffleModeEnabled by playerConnection.shuffleModeEnabled.collectAsStateWithLifecycle()
+    val shuffleMode by playerConnection.shuffleMode.collectAsStateWithLifecycle(ShuffleMode.OFF)
     val repeatMode by playerConnection.repeatMode.collectAsStateWithLifecycle()
 
     Row(
@@ -466,12 +467,12 @@ private fun UpNextActions(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PlayerPillButton(
-            icon = R.drawable.player_shuffle,
-            contentDescription = stringResource(R.string.shuffle),
-            active = shuffleModeEnabled,
+            icon = if (shuffleMode == ShuffleMode.TEMPO) R.drawable.player_shuffle_tempo else R.drawable.player_shuffle,
+            contentDescription = stringResource(shuffleMode.label),
+            active = shuffleMode != ShuffleMode.OFF,
             enabled = !isListenTogetherGuest,
             contentColor = contentColor,
-            onClick = { playerConnection.player.shuffleModeEnabled = !shuffleModeEnabled },
+            onClick = playerConnection.service::cycleShuffleMode,
         )
         PlayerPillButton(
             icon = if (repeatMode == Player.REPEAT_MODE_ONE) R.drawable.player_repeat_one else R.drawable.player_repeat,
