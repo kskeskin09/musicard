@@ -48,6 +48,7 @@ import com.metrolist.innertube.pages.ArtistItemsContinuationPage
 import com.metrolist.innertube.pages.ArtistItemsPage
 import com.metrolist.innertube.pages.ArtistPage
 import com.metrolist.innertube.pages.BrowseResult
+import com.metrolist.innertube.pages.ChannelUploads
 import com.metrolist.innertube.pages.ChartsPage
 import com.metrolist.innertube.pages.ExplorePage
 import com.metrolist.innertube.pages.HistoryPage
@@ -67,6 +68,7 @@ import com.metrolist.innertube.pages.RelatedPage
 import com.metrolist.innertube.pages.SearchPage
 import com.metrolist.innertube.pages.lyricsEndpoint
 import com.metrolist.innertube.pages.relatedEndpoint
+import com.metrolist.innertube.pages.toUploadsPage
 import com.metrolist.innertube.pages.SearchResult
 import com.metrolist.innertube.pages.SearchSuggestionPage
 import com.metrolist.innertube.pages.SearchSummary
@@ -835,6 +837,10 @@ object YouTube {
 
     suspend fun artistItems(endpoint: BrowseEndpoint): Result<ArtistItemsPage> =
         runCatching {
+            if (ChannelUploads.isUploads(endpoint.browseId)) {
+                return@runCatching channelUploads(endpoint.browseId).getOrThrow()
+            }
+
             val response = innerTube.browse(WEB_REMIX, endpoint.browseId, endpoint.params).body<BrowseResponse>()
             val sectionContent =
                 response.contents
@@ -935,6 +941,12 @@ object YouTube {
                 }
             }
         }
+
+    /** One page of a [ChannelUploads] list. These lists only open as a queue, not as a page. */
+    suspend fun channelUploads(
+        listId: String,
+        continuation: String? = null,
+    ): Result<ArtistItemsPage> = next(WatchEndpoint(playlistId = listId), continuation).map { it.toUploadsPage() }
 
     suspend fun artistItemsContinuation(continuation: String): Result<ArtistItemsContinuationPage> =
         runCatching {

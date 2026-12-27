@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.media3.common.MediaItem
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
 import com.metrolist.innertube.YouTube
@@ -105,6 +106,7 @@ import com.metrolist.music.playback.queues.ListQueue
 import com.metrolist.music.playback.queues.YouTubeQueue
 import androidx.compose.foundation.layout.PaddingValues
 import com.metrolist.music.ui.component.ShuffleModeButton
+import com.metrolist.music.ui.component.shuffleAwareStartIndex
 import com.metrolist.music.ui.component.ListPlayButton
 import com.metrolist.music.ui.component.AlbumGridItem
 import com.metrolist.music.ui.component.ExpandableText
@@ -174,76 +176,58 @@ fun ArtistScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var showLocal by rememberSaveable { mutableStateOf(false) }
 
-    // Plays the artist's songs in order (the same as the old play-all button in the corner).
+    // Plays the artist's songs in order, or shuffled from a random one while shuffle is on.
     val playArtistSongs: () -> Unit = {
         if (!isGuest) {
-            if (showLocal) {
-                if (librarySongs.isNotEmpty()) {
-                    playerConnection.playQueue(
-                        ListQueue(
-                            title = displayArtistName ?: context.getString(R.string.unknown),
-                            items = librarySongs.map { it.toMediaItem() },
-                        ),
-                    )
-                }
-            } else if (artistPage != null) {
-                val songSection =
-                    artistPage.sections.find { section ->
-                        (section.items.firstOrNull() as? SongItem)?.album != null
-                    }
+            fun playSongs(
+                title: String,
+                items: List<MediaItem>,
+            ) {
+                if (items.isEmpty()) return
+                val shuffleOn = playerConnection.player.shuffleModeEnabled
+                playerConnection.playQueue(
+                    ListQueue(
+                        title = title,
+                        items = items,
+                        startIndex = shuffleAwareStartIndex(shuffleOn, items.size),
+                    ),
+                    keepShuffle = true,
+                )
+            }
 
-                val moreEndpoint = songSection?.moreEndpoint
-                if (moreEndpoint != null) {
-                    coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                        val result = YouTube.artistItems(moreEndpoint).getOrNull()
-                        withContext(kotlinx.coroutines.Dispatchers.Main) {
-                            if (result != null && result.items.isNotEmpty()) {
-                                val songs = result.items.filterIsInstance<SongItem>().map { it.toMediaItem() }
-                                playerConnection.playQueue(
-                                    ListQueue(
-                                        title = displayArtistName ?: artistPage.artist.title,
-                                        items = songs,
-                                    ),
-                                )
-                            } else {
-                                // Fallback to loaded items
-                                val songs = songSection.items.filterIsInstance<SongItem>().map { it.toMediaItem() }
-                                if (songs.isNotEmpty()) {
-                                    playerConnection.playQueue(
-                                        ListQueue(
-                                            title = displayArtistName ?: artistPage.artist.title,
-                                            items = songs,
-                                        ),
-                                    )
+            if (showLocal) {
+                playSongs(
+                    title = displayArtistName ?: context.getString(R.string.unknown),
+                    items = librarySongs.map { it.toMediaItem() },
+                )
+            } else if (artistPage != null) {
+                val title = displayArtistName ?: artistPage.artist.title
+                val shuffleEndpoint = artistPage.artist.shuffleEndpoint
+                // With neither songs nor a list of the artist's own, their videos are played.
+                val songSection =
+                    artistPage.sections.find { it.isSongList }
+                        ?: artistPage.sections.find { shuffleEndpoint == null && it.items.firstOrNull() is SongItem }
+                if (songSection != null) {
+                    coroutineScope.launch {
+                        val allSongs =
+                            songSection.moreEndpoint?.let { endpoint ->
+                                withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    YouTube.artistItems(endpoint).getOrNull()?.items?.filterIsInstance<SongItem>()
                                 }
                             }
+                        // The songs on the page stand in when the full list doesn't load.
+                        val songs = allSongs?.ifEmpty { null } ?: songSection.items.filterIsInstance<SongItem>()
+                        playSongs(title, songs.map { it.toMediaItem() })
+                    }
+                } else if (shuffleEndpoint != null) {
+                    val endpoint =
+                        if (shuffleEndpoint.playlistId != null && !playerConnection.player.shuffleModeEnabled) {
+                            // Without its shuffle params the list plays in order, from its first song.
+                            WatchEndpoint(playlistId = shuffleEndpoint.playlistId)
+                        } else {
+                            shuffleEndpoint
                         }
-                    }
-                } else if (songSection != null) {
-                    // Use loaded items if no more endpoint
-                    val songs = songSection.items.filterIsInstance<SongItem>().map { it.toMediaItem() }
-                    playerConnection.playQueue(
-                        ListQueue(
-                            title = displayArtistName ?: artistPage.artist.title,
-                            items = songs,
-                        ),
-                    )
-                } else {
-                    // Fallback to shuffle endpoint (stripped) if no song section found
-                    val shuffleEndpoint = artistPage.artist.shuffleEndpoint
-                    if (shuffleEndpoint != null) {
-                        val endpoint =
-                            if (shuffleEndpoint.playlistId != null) {
-                                WatchEndpoint(
-                                    playlistId = shuffleEndpoint.playlistId,
-                                    params = null, // Remove shuffle params to play in order
-                                    videoId = null, // Ensure videoId is null to start from beginning of playlist
-                                )
-                            } else {
-                                shuffleEndpoint
-                            }
-                        playerConnection.playQueue(YouTubeQueue(endpoint))
-                    }
+                    playerConnection.playQueue(YouTubeQueue(endpoint), keepShuffle = true)
                 }
             }
         }
@@ -776,7 +760,7 @@ fun ArtistScreen(
                             }
                         }
 
-                        if ((section.items.firstOrNull() as? SongItem)?.album != null) {
+                        if (section.isSongList) {
                             items(
                                 items = distinctItemsBySection.getOrNull(index) ?: section.items,
                                 key = { "youtube_song_${it.id}" },
@@ -975,9 +959,7 @@ fun ArtistScreen(
             !isGuest && (
                 (showLocal && librarySongs.isNotEmpty()) ||
                     (
-                        !showLocal && artistPage?.sections?.any {
-                            (it.items.firstOrNull() as? SongItem)?.album != null
-                        } == true
+                        !showLocal && artistPage?.sections?.any { it.isSongList } == true
                     )
             )
 

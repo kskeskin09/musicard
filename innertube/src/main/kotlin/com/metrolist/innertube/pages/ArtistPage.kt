@@ -25,7 +25,47 @@ data class ArtistSection(
     val title: String,
     val items: List<YTItem>,
     val moreEndpoint: BrowseEndpoint?,
-)
+) {
+    /** Whether this is the artist's list of songs, and not for example their videos. */
+    val isSongList: Boolean
+        get() =
+            (items.firstOrNull() as? SongItem)?.album != null ||
+                (items.isNotEmpty() && moreEndpoint?.browseId?.startsWith(ChannelUploads.POPULAR_PREFIX) == true)
+}
+
+/**
+ * YouTube's own lists of everything a channel uploaded, without its Shorts. A profile (a channel
+ * that is not an official artist) has no songs on YouTube Music, only a few of its videos and an
+ * empty "More" page, so its songs come from these lists.
+ */
+object ChannelUploads {
+    /** Most played first. */
+    const val POPULAR_PREFIX = "UULP"
+
+    /** Newest first, the order of a profile's "Videos". */
+    const val NEWEST_PREFIX = "UULF"
+
+    fun popular(channelId: String): BrowseEndpoint? = endpoint(POPULAR_PREFIX, channelId)
+
+    fun newest(channelId: String): BrowseEndpoint? = endpoint(NEWEST_PREFIX, channelId)
+
+    fun isUploads(browseId: String): Boolean =
+        browseId.startsWith(POPULAR_PREFIX) || browseId.startsWith(NEWEST_PREFIX)
+
+    private fun endpoint(
+        prefix: String,
+        channelId: String,
+    ): BrowseEndpoint? =
+        channelId.takeIf { it.startsWith("UC") }?.let { BrowseEndpoint(browseId = prefix + it.removePrefix("UC")) }
+}
+
+/** The songs of the list itself, without the automix YouTube Music adds after its last song. */
+internal fun NextResult.toUploadsPage(): ArtistItemsPage =
+    ArtistItemsPage(
+        title = "",
+        items = items.take(automixStart ?: items.size),
+        continuation = continuation.takeIf { automixStart == null },
+    )
 
 data class ArtistPage(
     val artist: ArtistItem,
