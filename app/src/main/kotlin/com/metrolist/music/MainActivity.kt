@@ -965,6 +965,19 @@ class MainActivity : FragmentActivity() {
                         expandedBound = maxHeight,
                     )
 
+                // Text cursor handles are popups drawn above everything, so a focused field behind the
+                // player would still show its handle. The margin is there because hiding the nav bar
+                // (which opening search does) also moves the collapsed player for a moment.
+                val focusManager = LocalFocusManager.current
+                val playerCoversPage by remember(playerBottomSheetState) {
+                    derivedStateOf {
+                        playerBottomSheetState.value > playerBottomSheetState.collapsedBound + NavigationBarHeight
+                    }
+                }
+                LaunchedEffect(playerCoversPage) {
+                    if (playerCoversPage) focusManager.clearFocus()
+                }
+
                 val autoHideNavBar by rememberEnumPreference(
                     com.metrolist.music.constants.AutoHideNavBarKey,
                     defaultValue = com.metrolist.music.constants.AutoHideNavBarDelay.OFF,
