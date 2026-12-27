@@ -82,6 +82,7 @@ import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
 import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.mkv.MatroskaExtractor
@@ -207,6 +208,11 @@ import com.metrolist.music.playback.dj.DjTransition
 import com.metrolist.music.playback.dj.SongBeatReader
 import com.metrolist.music.playback.dj.SongTempos
 import com.metrolist.music.playback.dj.TempoShuffler
+import com.metrolist.music.playback.karaoke.Karaoke
+import com.metrolist.music.playback.karaoke.KaraokeAudioProcessor
+import com.metrolist.music.playback.karaoke.KaraokeModel
+import com.metrolist.music.playback.karaoke.KaraokePreparer
+import com.metrolist.music.playback.karaoke.SongDecoder
 import com.metrolist.music.playback.queues.EmptyQueue
 import com.metrolist.music.playback.sponsorblock.observeSponsorBlockSkipping
 import com.metrolist.music.utils.aiblock.AiArtistBlocklist
@@ -216,6 +222,9 @@ import com.metrolist.music.playback.queues.YouTubeQueue
 import com.metrolist.music.playback.queues.YouTubePlaylistQueue
 import com.metrolist.music.playback.queues.filterExplicit
 import com.metrolist.music.playback.queues.filterVideoSongs
+import com.metrolist.music.constants.KaraokeMethod
+import com.metrolist.music.constants.KaraokeMethodKey
+import com.metrolist.music.constants.KaraokeVocalLevelKey
 import com.metrolist.music.constants.LoudnessLevel
 import com.metrolist.music.constants.LoudnessLevelKey
 import com.metrolist.music.utils.CoilBitmapLoader
@@ -254,6 +263,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
@@ -413,6 +423,31 @@ class MusicService :
     /** The tempo and pitch the user chose. The player's own differ for a moment during a DJ transition. */
     val userPlaybackParameters: PlaybackParameters
         get() = djSpeed?.takeIf { it.isInCharge }?.base ?: player.playbackParameters
+
+    @Volatile private var karaokeUsesAi = false
+
+    private val karaokePreparerDelegate =
+        lazy {
+            KaraokePreparer(
+                context = this,
+                decoder =
+                    SongDecoder(
+                        createDataSourceFactory(VolumeNormalizationAudioProcessor()) { null },
+                        ExtractorsFactory { arrayOf(MatroskaExtractor(), FragmentedMp4Extractor(), Mp4Extractor()) },
+                    ),
+                position = { withContext(Dispatchers.Main) { player.currentPosition } },
+                nextSong = {
+                    withContext(Dispatchers.Main) {
+                        player.nextMediaItemIndex
+                            .takeIf { it != C.INDEX_UNSET }
+                            ?.let(player::getMediaItemAt)
+                            ?.takeUnless { it.metadata?.isEpisode == true }
+                            ?.mediaId
+                    }
+                },
+            )
+        }
+    private val karaokePreparer by karaokePreparerDelegate
 
     private val secondaryPlayerListener =
         object : Player.Listener {
@@ -1179,14 +1214,18 @@ class MusicService :
             dataStore.data.map { it[AudioOffload] ?: false },
             dataStore.data.map { it[CrossfadeEnabledKey] ?: false },
             _tempoShuffle,
-        ) { offloadPref, crossfadeEnabled, tempoShuffle ->
-            // Force disable offload if songs are blended to prevent volume ramp issues
-            if (crossfadeEnabled || tempoShuffle) false else offloadPref
+            Karaoke.isOn,
+        ) { offloadPref, crossfadeEnabled, tempoShuffle, karaokeOn ->
+            // Force disable offload if songs are blended to prevent volume ramp issues.
+            // Offloaded sound can't be changed by the app either, which karaoke needs.
+            if (crossfadeEnabled || tempoShuffle || karaokeOn) false else offloadPref
         }.distinctUntilChanged()
             .collectLatest(scope) { useOffload ->
                 player.setOffloadEnabled(useOffload)
                 secondaryPlayer?.setOffloadEnabled(useOffload)
             }
+
+        observeKaraoke()
 
         dataStore.data
             .map { it[PauseListenHistoryKey] ?: false }
@@ -1555,9 +1594,44 @@ class MusicService :
         }
     }
 
+    /**
+     * With the AI method, separates the voice of the playing song while karaoke is on. Until that is
+     * done, and with the simple method, the player's own estimate is used.
+     */
+    private fun observeKaraoke() {
+        dataStore.data
+            .map { it[KaraokeVocalLevelKey] ?: 0f }
+            .distinctUntilChanged()
+            .collect(scope) { Karaoke.vocalLevel = it }
+
+        KaraokeModel.entries.forEach { it.check(this) }
+        combine(
+            Karaoke.isOn,
+            dataStore.data
+                .map { it[KaraokeMethodKey].toEnum(KaraokeMethod.SIMPLE).model }
+                .distinctUntilChanged()
+                .flatMapLatest { model ->
+                    karaokeUsesAi = model != null
+                    // Only once it is there; until then the player's own estimate is used.
+                    model?.state?.map { state -> model.takeIf { state == KaraokeModel.State.Ready } } ?: flowOf(null)
+                },
+            currentMediaMetadata.map { song -> song?.takeUnless { it.isEpisode }?.id }.distinctUntilChanged(),
+        ) { isOn, model, songId ->
+            if (isOn && songId != null && model?.isSupported(this) == true) songId to model else null
+        }.distinctUntilChanged()
+            .collectLatest(scope) { work ->
+                if (work != null) karaokePreparer.prepare(work.first, work.second)
+            }
+    }
+
     private fun createExoPlayer(prefs: Preferences? = null): ExoPlayer {
         val normalizationProcessor = VolumeNormalizationAudioProcessor()
         val eqProcessor = CustomEqualizerAudioProcessor()
+        val karaokeProcessor =
+            KaraokeAudioProcessor(
+                vocalLevel = { if (Karaoke.isOn.value) Karaoke.vocalLevel else null },
+                trackFor = { if (karaokeUsesAi) Karaoke.tracks[it] else null },
+            )
 
         val silenceProcessor = SilenceDetectorAudioProcessor { handleLongSilenceDetected() }
 
@@ -1583,7 +1657,7 @@ class MusicService :
                 .setMediaSourceFactory(
                     createMediaSourceFactory(normalizationProcessor) { createdPlayer },
                 )
-                .setRenderersFactory(createRenderersFactory(normalizationProcessor, eqProcessor, silenceProcessor, useAudioTrackPlaybackParams))
+                .setRenderersFactory(createRenderersFactory(normalizationProcessor, eqProcessor, silenceProcessor, karaokeProcessor, useAudioTrackPlaybackParams))
                 .setLoadControl(MusicLoadControl(stallTracker) { connectivityManager.isActiveNetworkMetered })
                 .setHandleAudioBecomingNoisy(true)
                 .setWakeMode(C.WAKE_MODE_NETWORK)
@@ -1608,14 +1682,14 @@ class MusicService :
         if (prefs != null) {
             val offload = prefs[AudioOffload] ?: false
             val crossfade = prefs[CrossfadeEnabledKey] ?: false
-            player.setOffloadEnabled(if (crossfade || _tempoShuffle.value) false else offload)
+            player.setOffloadEnabled(if (crossfade || _tempoShuffle.value || Karaoke.isOn.value) false else offload)
             player.skipSilenceEnabled = prefs[SkipSilenceKey] ?: false
         } else {
             player.apply {
                 runBlocking {
                     val offload = dataStore.get(AudioOffload, false)
                     val crossfade = dataStore.get(CrossfadeEnabledKey, false)
-                    setOffloadEnabled(if (crossfade || _tempoShuffle.value) false else offload)
+                    setOffloadEnabled(if (crossfade || _tempoShuffle.value || Karaoke.isOn.value) false else offload)
                     skipSilenceEnabled = dataStore.get(SkipSilenceKey, false)
                 }
             }
@@ -4997,8 +5071,25 @@ class MusicService :
         normalizationProcessor: VolumeNormalizationAudioProcessor,
         eqProcessor: CustomEqualizerAudioProcessor,
         silenceProcessor: SilenceDetectorAudioProcessor,
+        karaokeProcessor: KaraokeAudioProcessor,
         useAudioTrackPlaybackParams: Boolean,
     ) = object : DefaultRenderersFactory(this) {
+        /** Only used on the playback thread. */
+        private val songsByOffset =
+            object : LinkedHashMap<Long, String?>() {
+                override fun removeEldestEntry(eldest: Map.Entry<Long, String?>) = size > 8
+            }
+
+        private fun songIdOf(
+            timeline: Timeline,
+            mediaPeriodId: MediaSource.MediaPeriodId,
+        ): String? {
+            val index = timeline.getIndexOfPeriod(mediaPeriodId.periodUid)
+            if (index == C.INDEX_UNSET) return null
+            val window = timeline.getPeriod(index, Timeline.Period()).windowIndex
+            return timeline.getWindow(window, Timeline.Window()).mediaItem.mediaId
+        }
+
         override fun buildAudioRenderers(
             context: Context,
             extensionRendererMode: Int,
@@ -5040,6 +5131,18 @@ class MusicService :
                             format,
                             streamFormats,
                         )
+
+                    // Songs are decoded ahead of what is heard. The sound of each one carries its
+                    // own time offset, which tells karaoke which song it is getting.
+                    override fun onStreamChanged(
+                        formats: Array<Format>,
+                        startPositionUs: Long,
+                        offsetUs: Long,
+                        mediaPeriodId: MediaSource.MediaPeriodId,
+                    ) {
+                        super.onStreamChanged(formats, startPositionUs, offsetUs, mediaPeriodId)
+                        songsByOffset[offsetUs] = songIdOf(timeline, mediaPeriodId)
+                    }
                 }
         }
 
@@ -5055,6 +5158,8 @@ class MusicService :
             .setAudioProcessorChain(
                 DefaultAudioSink.DefaultAudioProcessorChain(
                     arrayOf(
+                        // First, so it gets the song exactly as it was decoded.
+                        karaokeProcessor,
                         normalizationProcessor,
                         eqProcessor,
                         silenceProcessor,
@@ -5067,6 +5172,13 @@ class MusicService :
             // True after a seek or skip clears the audio, until new audio arrives. A new stream
             // set up in that window is not a seamless song change, so it must not switch gain.
             @Volatile private var flushedSinceLastBuffer = true
+
+            private var streamOffsetUs = 0L
+
+            override fun setOutputStreamOffsetUs(outputStreamOffsetUs: Long) {
+                streamOffsetUs = outputStreamOffsetUs
+                super.setOutputStreamOffsetUs(outputStreamOffsetUs)
+            }
 
             override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
                 // During continuous playback this means the next song's audio is about to start:
@@ -5081,6 +5193,7 @@ class MusicService :
                 encodedAccessUnitCount: Int,
             ): Boolean {
                 flushedSinceLastBuffer = false
+                karaokeProcessor.onSongPosition(songsByOffset[streamOffsetUs], presentationTimeUs - streamOffsetUs)
                 return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
             }
 
@@ -5384,6 +5497,8 @@ class MusicService :
         controllerFuture = null
         releaseExoPlayer(player)
         scope.cancel()
+        Karaoke.setOn(false)
+        if (karaokePreparerDelegate.isInitialized()) karaokePreparer.release()
         super.onDestroy()
         shutdownDeferred.complete(Unit)
     }

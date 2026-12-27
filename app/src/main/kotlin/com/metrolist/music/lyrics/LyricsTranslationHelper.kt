@@ -157,6 +157,24 @@ object LyricsTranslationHelper {
         )
     }
 
+    /** Switches the translation of the song on screen: starts it, stops it while it is made, or removes it. */
+    fun toggleTranslation(
+        database: MusicDatabase,
+        lyrics: LyricsEntity?,
+    ) {
+        if (_hasActiveTranslations.value) {
+            if (lyrics == null) return
+            val cleared = clearTranslations(lyrics)
+            database.query { upsert(cleared) }
+            triggerClearTranslations()
+        } else if (_status.value is TranslationStatus.Translating) {
+            cancelTranslation()
+            triggerClearTranslations()
+        } else {
+            triggerManualTranslation()
+        }
+    }
+
     fun cancelTranslation() {
         translationJob?.cancel()
         if (_status.value is TranslationStatus.Translating) {

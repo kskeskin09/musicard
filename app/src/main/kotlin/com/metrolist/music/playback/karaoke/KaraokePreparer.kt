@@ -1,0 +1,201 @@
+/**
+ * Musicard (C) 2026, based on Metrolist
+ * Licensed under GPL-3.0 | See git history for contributors
+ */
+
+package com.metrolist.music.playback.karaoke
+
+import android.app.ActivityManager
+import android.content.Context
+import android.os.SystemClock
+import androidx.core.content.edit
+import androidx.core.content.getSystemService
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import timber.log.Timber
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.Executors
+import kotlin.coroutines.coroutineContext
+
+/**
+ * Separates the voice of the playing song with the AI model, starting where the song is, and then
+ * gets the next song ready. Only a few songs are kept, in temporary files.
+ */
+class KaraokePreparer(
+    private val context: Context,
+    private val decoder: SongDecoder,
+    /** Position of the playing song in milliseconds. */
+    private val position: suspend () -> Long,
+    private val nextSong: suspend () -> String?,
+) {
+    // The graphics chip can only be used from the thread that set it up.
+    private val executor = Executors.newSingleThreadExecutor { Thread(it, "karaoke") }
+    private val dispatcher = executor.asCoroutineDispatcher()
+    private val folder = File(context.cacheDir, "karaoke")
+    private val order = ArrayDeque<String>()
+    private val preferences = context.getSharedPreferences("karaoke_model", Context.MODE_PRIVATE)
+    private var isFolderClean = false
+
+    /** Returns when there is nothing left to do for [songId] and the song after it. */
+    suspend fun prepare(
+        songId: String,
+        model: KaraokeModel,
+    ) =
+        withContext(dispatcher) {
+            try {
+                if (!prepareWithRetries(songId, model, isPlaying = true)) return@withContext
+                val next = nextSong() ?: return@withContext
+                if (next != songId) prepareWithRetries(next, model, isPlaying = false)
+            } finally {
+                Karaoke.preparation.value = null
+            }
+        }
+
+    /** Drops all separated songs. Whatever is still running has to be cancelled first. */
+    fun release() {
+        executor.execute {
+            Karaoke.tracks.values.forEach(KaraokeTrack::delete)
+            Karaoke.tracks.clear()
+        }
+        executor.shutdown()
+    }
+
+    private suspend fun prepareWithRetries(
+        songId: String,
+        model: KaraokeModel,
+        isPlaying: Boolean,
+    ): Boolean {
+        if (isPlaying) Karaoke.preparation.value = Karaoke.Preparation(songId, 0f)
+        repeat(ATTEMPTS) { attempt ->
+            // The song may still be loading on a weak connection.
+            if (attempt > 0) delay(RETRY_MS)
+            try {
+                val track = Karaoke.tracks[songId]?.takeIf { it.model == model } ?: decode(songId, model) ?: return true
+                remember(track)
+                if (!track.isComplete) separate(track, isPlaying)
+                return true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Could not separate $songId")
+            }
+        }
+        return false
+    }
+
+    private suspend fun decode(
+        songId: String,
+        model: KaraokeModel,
+    ): KaraokeTrack? {
+        if (!isFolderClean) {
+            // Left over from the last time the app ran.
+            folder.deleteRecursively()
+            isFolderClean = true
+        }
+        folder.mkdirs()
+        if (folder.usableSpace < MIN_FREE_BYTES) throw IOException("Not enough free space")
+        val mix = File.createTempFile("mix", null, folder)
+        val vocals = File.createTempFile("vocals", null, folder)
+        try {
+            val job = coroutineContext
+            val result = decoder.decode(songId, mix) { job.ensureActive() }
+            if (result != null) return KaraokeTrack(songId, result.sampleRate, result.frames, model, mix, vocals)
+        } catch (e: Exception) {
+            mix.delete()
+            vocals.delete()
+            throw e
+        }
+        mix.delete()
+        vocals.delete()
+        return null
+    }
+
+    private fun remember(track: KaraokeTrack) {
+        val old = Karaoke.tracks.put(track.songId, track)
+        if (old !== track) old?.delete()
+        order.remove(track.songId)
+        order.addLast(track.songId)
+        while (order.size > KEPT_SONGS) Karaoke.tracks.remove(order.removeFirst())?.delete()
+    }
+
+    private suspend fun separate(
+        track: KaraokeTrack,
+        isPlaying: Boolean,
+    ) {
+        if (gpuCrashes < MAX_GPU_CRASHES) {
+            // Counted first: if the graphics driver takes the whole app down, this is all that is left.
+            preferences.edit(commit = true) { putInt(GPU_CRASHES, gpuCrashes + 1) }
+            try {
+                val model = LiteRtVocalModel(track.model.file(context), track.model.shape, onGpu = true)
+                separateWith(model, track, isPlaying) {
+                    preferences.edit { putInt(GPU_CRASHES, 0) }
+                }
+                return
+            } catch (e: CancellationException) {
+                preferences.edit { putInt(GPU_CRASHES, 0) }
+                throw e
+            } catch (e: Exception) {
+                preferences.edit { putInt(GPU_CRASHES, MAX_GPU_CRASHES) }
+                Timber.tag(TAG).w(e, "The graphics chip can't run the model")
+            }
+        }
+        val memory = ActivityManager.MemoryInfo()
+        context.getSystemService<ActivityManager>()?.getMemoryInfo(memory)
+        if (memory.availMem < track.model.freeMemory) throw IOException("Not enough free memory")
+        separateWith(LiteRtVocalModel(track.model.file(context), track.model.shape, onGpu = false), track, isPlaying) {}
+    }
+
+    private suspend fun separateWith(
+        model: VocalModel,
+        track: KaraokeTrack,
+        isPlaying: Boolean,
+        onFirstPiece: () -> Unit,
+    ) = model.use {
+        val separator = MdxVocalSeparator(model)
+        var pieceMs = 0L
+        var isFirst = true
+        while (true) {
+            coroutineContext.ensureActive()
+            if (isPlaying) {
+                Karaoke.preparation.value =
+                    Karaoke.Preparation(track.songId, track.readyPieces.toFloat() / track.pieces)
+            }
+            // Skips what will have been played by the time it is done.
+            val from = if (isPlaying) position() + pieceMs else 0
+            val piece = nextPiece(track, from) ?: break
+            val start = SystemClock.elapsedRealtime()
+            separator.separate(track, piece)
+            pieceMs = SystemClock.elapsedRealtime() - start
+            Timber.tag(TAG).d("Piece $piece of ${track.pieces} took $pieceMs ms")
+            if (isFirst) onFirstPiece()
+            isFirst = false
+        }
+    }
+
+    private fun nextPiece(
+        track: KaraokeTrack,
+        fromMs: Long,
+    ): Int? {
+        val frame = (fromMs * track.sampleRate / 1000).coerceIn(0, track.frames - 1L).toInt()
+        val first = track.pieceAt(frame)
+        return (first until track.pieces).firstOrNull { !track.isPieceReady(it) }
+            ?: (first - 1 downTo 0).firstOrNull { !track.isPieceReady(it) }
+    }
+
+    private val gpuCrashes
+        get() = preferences.getInt(GPU_CRASHES, 0)
+
+    private companion object {
+        const val TAG = "KaraokePreparer"
+        const val GPU_CRASHES = "gpuCrashes"
+        const val MAX_GPU_CRASHES = 2
+        const val KEPT_SONGS = 3
+        const val ATTEMPTS = 3
+        const val RETRY_MS = 15_000L
+        const val MIN_FREE_BYTES = 500_000_000L
+    }
+}

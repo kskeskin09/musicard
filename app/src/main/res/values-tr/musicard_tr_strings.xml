@@ -162,6 +162,25 @@
     <string name="prefer_official_songs_desc">En iyi sonuç bir video olduğunda, şarkının resmi sürümünü göster</string>
     <string name="queue_mix_title">%1$s Mix</string>
     <string name="queue_radio_title">%1$s Radio Mix</string>
+    <string name="karaoke">Karaoke</string>
+    <string name="karaoke_vocals">Vokal</string>
+    <string name="karaoke_percent">%%%1$d</string>
+    <string name="karaoke_downloading">Yapay zeka modeli iniyor: %%%1$d. O zamana kadar basit yöntem kullanılır.</string>
+    <string name="karaoke_model_missing">Yapay zeka modeli inmemiş. Ayarlardan yeniden seç; o zamana kadar basit yöntem kullanılır.</string>
+    <string name="karaoke_preparing">Yapay zeka şarkıyı hazırlıyor: %%%1$d</string>
+    <string name="lyrics_translation_needs_key">Önce Ayarlar › İçerik bölümündeki yapay zeka çevirisine anahtarını ekle</string>
+    <string name="karaoke_method">Karaoke yöntemi</string>
+    <string name="karaoke_method_simple">Yapay zekasız</string>
+    <string name="karaoke_method_simple_desc">Hemen başlar, indirme istemez. Birçok şarkıda vokal yine de duyulur.</string>
+    <string name="karaoke_method_small">Küçük yapay zeka modeli</string>
+    <string name="karaoke_method_small_desc">Bir kez %1$d MB indirir. Vokali daha iyi ayırır, her şarkıyı telefonunda hazırlar.</string>
+    <string name="karaoke_method_large">Büyük yapay zeka modeli</string>
+    <string name="karaoke_method_large_desc">Bir kez %1$d MB indirir. En temiz ses, ama daha yavaş ve pili daha çok yorar.</string>
+    <string name="karaoke_method_unsupported">Bu telefonun belleği bu model için yeterli değil.</string>
+    <string name="karaoke_method_downloading">%1$s · iniyor %%%2$d</string>
+    <string name="karaoke_method_failed">%1$s · indirilemedi, yeniden denemek için tekrar seç</string>
+    <string name="karaoke_delete_models">Kullanılmayan karaoke modellerini sil</string>
+    <string name="karaoke_delete_models_desc">%1$d MB yer açar</string>
     <string name="tempo_shuffle">Tempoya göre karıştır</string>
     <string name="tempo_shuffle_on">Tempoya göre karıştırılıyor: temposu yakın şarkılar art arda çalar</string>
 </resources>

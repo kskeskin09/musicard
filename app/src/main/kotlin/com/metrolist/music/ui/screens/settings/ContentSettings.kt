@@ -5,7 +5,11 @@
 
 package com.metrolist.music.ui.screens.settings
 
+import com.metrolist.music.playback.karaoke.KaraokeModel
+import com.metrolist.music.constants.KaraokeMethodKey
+import com.metrolist.music.constants.KaraokeMethod
 import com.metrolist.music.ui.component.StyledSlider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.WindowInsetsSides
 import android.content.Intent
@@ -336,6 +340,47 @@ fun ContentSettings(
             values = (listOf(SYSTEM_DEFAULT) + LanguageCodeToName.keys.toList()),
             valueText = {
                 LanguageCodeToName.getOrElse(it) { systemLanguageText }
+            }
+        )
+    }
+
+    var showKaraokeMethodDialog by rememberSaveable {
+        mutableStateOf(false)
+    }
+    val (karaokeMethod, onKaraokeMethodChange) = rememberEnumPreference(KaraokeMethodKey, KaraokeMethod.SIMPLE)
+    LaunchedEffect(Unit) { KaraokeModel.entries.forEach { it.check(context) } }
+    val unusedKaraokeModels =
+        KaraokeModel.entries.filter {
+            it.state.collectAsStateWithLifecycle().value == KaraokeModel.State.Ready && it != karaokeMethod.model
+        }
+
+    if (showKaraokeMethodDialog) {
+        EnumDialog(
+            onDismiss = { showKaraokeMethodDialog = false },
+            onSelect = { method ->
+                val model = method.model
+                if (model == null || model.isSupported(context)) {
+                    // A download for a model that is no longer wanted stops.
+                    KaraokeModel.entries
+                        .filter { it != model && it.state.value is KaraokeModel.State.Downloading }
+                        .forEach { it.delete(context) }
+                    onKaraokeMethodChange(method)
+                    model?.download(context)
+                    showKaraokeMethodDialog = false
+                }
+            },
+            title = stringResource(R.string.karaoke_method),
+            current = karaokeMethod,
+            values = KaraokeMethod.entries,
+            valueText = { karaokeMethodName(it) },
+            valueDescription = { method ->
+                val model = method.model
+                when {
+                    model == null -> stringResource(R.string.karaoke_method_simple_desc)
+                    !model.isSupported(context) -> stringResource(R.string.karaoke_method_unsupported)
+                    method == KaraokeMethod.SMALL_AI -> stringResource(R.string.karaoke_method_small_desc, model.sizeMb)
+                    else -> stringResource(R.string.karaoke_method_large_desc, model.sizeMb)
+                }
             }
         )
     }
@@ -817,7 +862,26 @@ fun ContentSettings(
                     },
                     onClick = { onPrefetchNextLyricsChange(!prefetchNextLyrics) }
                 ),
-            ) + if (prefetchNextLyrics) {
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.player_vocal),
+                    title = { Text(stringResource(R.string.karaoke_method)) },
+                    description = { Text(karaokeMethodStatus(karaokeMethod)) },
+                    onClick = { showKaraokeMethodDialog = true }
+                ),
+            ) + if (unusedKaraokeModels.isNotEmpty()) {
+                listOf(
+                    Material3SettingsItem(
+                        icon = painterResource(R.drawable.delete),
+                        title = { Text(stringResource(R.string.karaoke_delete_models)) },
+                        description = {
+                            Text(stringResource(R.string.karaoke_delete_models_desc, unusedKaraokeModels.sumOf { it.sizeMb }))
+                        },
+                        onClick = { unusedKaraokeModels.forEach { it.delete(context) } }
+                    )
+                )
+            } else {
+                emptyList()
+            } + if (prefetchNextLyrics) {
                 listOf(
                     Material3SettingsItem(
                         icon = painterResource(R.drawable.skip_next),
@@ -882,4 +946,28 @@ fun ContentSettings(
             }
         }
     )
+}
+
+@Composable
+private fun karaokeMethodName(method: KaraokeMethod): String =
+    stringResource(
+        when (method) {
+            KaraokeMethod.SIMPLE -> R.string.karaoke_method_simple
+            KaraokeMethod.SMALL_AI -> R.string.karaoke_method_small
+            KaraokeMethod.LARGE_AI -> R.string.karaoke_method_large
+        }
+    )
+
+/** The chosen method, and how its download is going if it needs one. */
+@Composable
+private fun karaokeMethodStatus(method: KaraokeMethod): String {
+    val name = karaokeMethodName(method)
+    val model = method.model ?: return name
+    return when (val state = model.state.collectAsStateWithLifecycle().value) {
+        is KaraokeModel.State.Downloading ->
+            stringResource(R.string.karaoke_method_downloading, name, (state.progress * 100).toInt())
+        KaraokeModel.State.Missing, KaraokeModel.State.Failed ->
+            stringResource(R.string.karaoke_method_failed, name)
+        else -> name
+    }
 }

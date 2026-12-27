@@ -213,6 +213,8 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = false
+            // The karaoke model needs more memory than 32-bit apps can have.
+            excludes += listOf("armeabi-v7a", "x86", "x86_64").map { "lib/$it/libtensorflowlite*.so" }
             keepDebugSymbols +=
                 listOf(
                     "**/libandroidx.graphics.path.so",
@@ -312,6 +314,8 @@ dependencies {
     implementation(libs.shimmer)
 
     implementation(libs.media3)
+    implementation(libs.litert)
+    implementation(libs.litert.gpu)
     implementation(libs.media3.session)
     implementation(libs.media3.okhttp)
 
