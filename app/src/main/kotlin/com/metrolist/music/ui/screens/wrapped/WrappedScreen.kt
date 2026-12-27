@@ -118,6 +118,10 @@ fun WrappedScreen(viewModel: WrapViewModel = hiltViewModel()) {
     val navController = LocalNavController.current
     val audio = rememberStoryAudio(viewModel.repository)
 
+    LaunchedEffect(state) {
+        (state as? WrapUiState.Ready)?.let { viewModel.repository.markOpened(it.stats.year) }
+    }
+
     Box(
         modifier =
             Modifier

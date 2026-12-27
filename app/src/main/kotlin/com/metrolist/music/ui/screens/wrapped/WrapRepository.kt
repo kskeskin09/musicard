@@ -7,8 +7,11 @@ package com.metrolist.music.ui.screens.wrapped
 
 import android.content.Context
 import com.metrolist.innertube.YouTube
+import com.metrolist.music.constants.WrapOpenedYearKey
 import com.metrolist.music.db.MusicDatabase
 import com.metrolist.music.playback.DownloadUtil
+import com.metrolist.music.utils.dataStore
+import com.metrolist.music.utils.safeDataStoreEdit
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -16,7 +19,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -55,6 +61,17 @@ constructor(
 
     private val _state = MutableStateFlow<WrapUiState>(WrapUiState.Loading)
     val state: StateFlow<WrapUiState> = _state
+
+    /** The last year whose Wrap was opened, 0 if none was, or null until it has been read. */
+    val openedYear: StateFlow<Int?> =
+        context.dataStore.data
+            .map { it[WrapOpenedYearKey] ?: 0 }
+            .stateIn(scope, SharingStarted.Eagerly, null)
+
+    fun markOpened(year: Int) {
+        if (openedYear.value == year) return
+        scope.launch { context.safeDataStoreEdit { it[WrapOpenedYearKey] = year } }
+    }
 
     /** The year the current [state] was worked out for; Wrap comes back every December. */
     private var preparedYear = 0

@@ -67,6 +67,8 @@
     <string name="wrap_share">Paylaş</string>
     <string name="wrap_home_title">Wrap %1$d hazır</string>
     <string name="wrap_home_subtitle">Yılın müziğine bir bak</string>
+    <!-- Kerem chose this wording for every language. -->
+    <string name="wrap_home_slim_title">Your %1$d Wrap</string>
     <string name="wrap_type_night_owl">Gece Kuşu</string>
     <string name="wrap_type_early_bird">Erkenci</string>
     <string name="wrap_type_weekender">Hafta Sonu Ruhu</string>

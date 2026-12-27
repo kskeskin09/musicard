@@ -40,6 +40,12 @@ object WrapAvailability {
 
     fun year(today: LocalDate = LocalDate.now()): Int = today.year
 
+    /** Home's card is slim once this year's Wrap was opened, and full size again next December. */
+    fun isCardSlim(
+        openedYear: Int,
+        today: LocalDate = LocalDate.now(),
+    ): Boolean = openedYear == year(today)
+
     /** Wrap counts plays from January 1 up to (not including) December 1, when it opens. */
     fun periodEnd(year: Int): LocalDateTime = LocalDateTime.of(year, 12, 1, 0, 0)
 }
@@ -84,6 +90,8 @@ constructor(
             }
         }
     }
+
+    val openedYear: StateFlow<Int?> = repository.openedYear
 
     suspend fun songsByIds(ids: List<String>) = database.getSongsByIds(ids)
 

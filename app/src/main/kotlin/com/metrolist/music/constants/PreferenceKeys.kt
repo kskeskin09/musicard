@@ -226,6 +226,9 @@ val AutoDownloadedSongIdsKey = stringSetPreferencesKey("autoDownloadedSongIds")
 // Songs downloaded only so the year-end Wrap cards play offline. Hidden from Downloaded and
 // removed again once Wrap is over.
 val WrapDownloadedSongIdsKey = stringSetPreferencesKey("wrapDownloadedSongIds")
+
+// The last year whose Wrap was opened. Home shows a slim Wrap card for the rest of that December.
+val WrapOpenedYearKey = intPreferencesKey("wrapOpenedYear")
 val SimilarContent = booleanPreferencesKey("similarContent")
 val AutoSkipNextOnErrorKey = booleanPreferencesKey("autoSkipNextOnError")
 val AutoplayKey = booleanPreferencesKey("autoplay")
