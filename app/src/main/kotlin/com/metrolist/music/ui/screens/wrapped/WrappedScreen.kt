@@ -229,6 +229,7 @@ private fun WrapStory(
     val coverPalettes = remember { mutableStateMapOf<WrapPage, List<Color>>() }
 
     LaunchedEffect(ready) {
+        viewModel.repository.markOpened(ready.stats.year)
         pages.forEach { page ->
             val url = ready.songs[page]?.thumbnailUrl ?: return@forEach
             launch { coverColors(context, url)?.let { coverPalettes[page] = it } }

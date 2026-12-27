@@ -68,6 +68,7 @@
     <string name="wrap_share">Share</string>
     <string name="wrap_home_title">Your Wrap %1$d is ready</string>
     <string name="wrap_home_subtitle">See your year in music</string>
+    <string name="wrap_home_slim_title">Your %1$d Wrap</string>
     <string name="wrap_type_night_owl">Night Owl</string>
     <string name="wrap_type_early_bird">Early Bird</string>
     <string name="wrap_type_weekender">Weekend Soul</string>
