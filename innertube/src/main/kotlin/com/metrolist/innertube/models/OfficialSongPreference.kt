@@ -64,7 +64,9 @@ object OfficialSongMatcher {
 
 /**
  * Within one list, moves the official release of a song to the position of a video version of the
- * same song that was ranked above it (the video takes the official one's old place).
+ * same song that was ranked above it (the video takes the official one's old place). Only the first
+ * official release moves: once one is above, other videos of the song stay where they are, or karaoke
+ * and cover releases from the end of the list would replace them.
  */
 fun <T : YTItem> List<T>.preferOfficialSongs(enabled: Boolean = true): List<T> {
     if (!enabled || size < 2) return this
@@ -73,10 +75,11 @@ fun <T : YTItem> List<T>.preferOfficialSongs(enabled: Boolean = true): List<T> {
         val video = result[i] as? SongItem ?: continue
         if (!video.isVideoSong) continue
         val j =
-            (i + 1 until result.size).firstOrNull { k ->
+            result.indices.firstOrNull { k ->
                 val other = result[k] as? SongItem
                 other != null && !other.isVideoSong && OfficialSongMatcher.isSameSong(video, other)
             } ?: continue
+        if (j < i) continue
         val official = result[j]
         result[j] = result[i]
         result[i] = official

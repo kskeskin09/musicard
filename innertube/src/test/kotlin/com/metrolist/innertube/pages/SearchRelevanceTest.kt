@@ -3,6 +3,7 @@ package com.metrolist.innertube.pages
 import com.metrolist.innertube.models.AlbumItem
 import com.metrolist.innertube.models.Artist
 import com.metrolist.innertube.models.EpisodeItem
+import com.metrolist.innertube.models.PlaylistItem
 import com.metrolist.innertube.models.SearchRelevance
 import com.metrolist.innertube.models.SongItem
 import com.metrolist.innertube.models.WatchEndpoint.WatchEndpointMusicSupportedConfigs.WatchEndpointMusicConfig.Companion.MUSIC_VIDEO_TYPE_ATV
@@ -16,22 +17,30 @@ class SearchRelevanceTest {
         SongItem(id = id, title = title, artists = listOf(Artist(artist, null)), musicVideoType = type, thumbnail = "")
 
     @Test
-    fun `exact song moves above loosely related shelf items`() {
-        val episode = EpisodeItem(id = "e", title = "Tarkan hakkında her şey", author = Artist("Podcast", null), thumbnail = "")
-        val album = AlbumItem(browseId = "a", playlistId = "p", title = "Karma", artists = listOf(Artist("Tarkan", null)), thumbnail = "")
-        val remix = song("r", "Kuzu Kuzu (Remix) feat. Someone", "Tarkan")
-        val exact = song("s", "Kuzu Kuzu", "Tarkan")
-        val ranked = SearchRelevance.rank("tarkan kuzu kuzu", listOf(episode, album, remix, exact))
-        assertEquals("s", ranked.first().id)
-        assertEquals("e", ranked.last().id)
+    fun `YouTube order is kept and podcasts go last`() {
+        val episode = EpisodeItem(id = "e", title = "Bad Guy", author = Artist("Podcast", null), thumbnail = "")
+        val hit = song("hit", "bad guy", "Billie Eilish")
+        val lyrics = song("lyrics", "Billie Eilish - bad guy (Lyrics)", "7clouds", "MUSIC_VIDEO_TYPE_UGC")
+        val namesake = song("namesake", "Bad Guy", "Someone")
+        val ranked = SearchRelevance.rank("bad guy", listOf(episode, hit, lyrics, namesake))
+        assertEquals(listOf("hit", "lyrics", "namesake", "e"), ranked.map { it.id })
     }
 
     @Test
-    fun `unrelated items are dropped when enough items match`() {
-        val good = (1..5).map { song("g$it", "Kuzu Kuzu $it", "Tarkan") }
-        val unrelated = song("u", "Pembe Mezarlık", "Model")
-        val ranked = SearchRelevance.rank("tarkan kuzu", listOf(unrelated) + good)
-        assertFalse(ranked.any { it.id == "u" })
+    fun `an artist's hits stay above items named like the artist`() {
+        val hit = song("hit", "Şımarık", "Tarkan")
+        val list = PlaylistItem(id = "list", title = "Tarkan", author = null, songCountText = null, thumbnail = "", playEndpoint = null, shuffleEndpoint = null, radioEndpoint = null)
+        assertEquals(listOf("hit", "list"), SearchRelevance.rank("tarkan", listOf(hit, list)).map { it.id })
+    }
+
+    @Test
+    fun `only listed songs may share no word with the query`() {
+        val good = (1..5).map { song("g$it", "Idol $it", "YOASOBI") }
+        val listed = song("listed", "アイドル", "X")
+        val unrelated = AlbumItem(browseId = "a", playlistId = "p", title = "Karma", artists = listOf(Artist("Tarkan", null)), thumbnail = "")
+        val extra = song("extra", "Pembe Mezarlık", "Model")
+        val ids = SearchRelevance.rank("idol", listOf(listed, unrelated) + good, music = listOf(extra)).map { it.id }
+        assertEquals(listOf("listed") + good.map { it.id }, ids)
     }
 
     @Test
@@ -41,10 +50,12 @@ class SearchRelevanceTest {
     }
 
     @Test
-    fun `official song gets a mild boost over the same video`() {
+    fun `songs are mixed in only when the summary has none`() {
         val video = song("v", "Kuzu Kuzu", "Tarkan", "MUSIC_VIDEO_TYPE_OMV")
-        val official = song("s", "Kuzu Kuzu", "Tarkan")
-        assertEquals(listOf("s", "v"), SearchRelevance.rank("kuzu kuzu", listOf(video, official)).map { it.id })
+        val listed = song("l", "Kuzu Kuzu", "Tarkan")
+        val extra = song("x", "Kuzu Kuzu", "Tarkan")
+        assertEquals(listOf("x", "v"), SearchRelevance.rank("kuzu", listOf(video), listOf(extra)).map { it.id })
+        assertEquals(listOf("v", "l", "x"), SearchRelevance.rank("kuzu", listOf(video, listed), listOf(extra)).map { it.id })
     }
 
     @Test
@@ -65,12 +76,7 @@ class SearchRelevanceTest {
     }
 
     @Test
-    fun `spelling fix and known songs help ranking`() {
-        val other = song("o", "Tark Remix", "DJ")
-        val wanted = song("t", "Kuzu Kuzu", "Tarkan")
-        val ranked = SearchRelevance.rank("tarkn kuzu", listOf(other, wanted), alsoMatches = "tarkan kuzu")
-        assertEquals("t", ranked.first().id)
-
+    fun `matching known songs move up`() {
         val a = song("a", "Kuzu Kuzu", "Tarkan")
         val b = song("b", "Kuzu Kuzu", "Tarkan")
         assertEquals("b", SearchRelevance.rank("kuzu kuzu", listOf(a, b), knownIds = setOf("b")).first().id)
@@ -89,6 +95,16 @@ class SearchRelevanceTest {
         // YouTube's pick stays when it already is the exact song.
         val other = song("o", "Thanatos If I Can't Be Yours", "LOREN & MASH")
         assertEquals("o", SearchRelevance.pickTop(query, other, ranked, knownIds = known)?.id)
+    }
+
+    @Test
+    fun `top result found by lyrics or in another alphabet stays`() {
+        val idol = song("j", "アイドル", "YOASOBI")
+        val cover = song("c", "Idol", "Yoasobi Cover", "MUSIC_VIDEO_TYPE_UGC")
+        assertEquals("j", SearchRelevance.pickTop("yoasobi idol", idol, listOf(cover, idol))?.id)
+        val solo = song("s", "Blinding Lights", "The Weeknd")
+        val other = song("o", "On My Own", "Darci")
+        assertEquals("s", SearchRelevance.pickTop("ive been on my own for long enough", solo, listOf(other, solo))?.id)
     }
 
     @Test

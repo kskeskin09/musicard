@@ -4,16 +4,13 @@ import java.text.Normalizer
 import java.util.Locale
 
 /**
- * Ranks search results by how well they match what was typed, instead of showing YouTube Music's
- * shelves (Songs, Videos, Episodes, ...) one under the other. Every shelf is filled whether or not
- * its items are close to the query, which is where most unrelated results came from.
- *
- * Score, roughly:
- * - how many of the typed words appear in the item's name or artist (whole word, or the start of one),
- * - a bonus when the name itself is (almost) exactly what was typed,
- * - a mild boost for official songs, a smaller one for videos, a penalty for podcasts and episodes,
- * - YouTube's own order as a small tie-breaker.
- * When enough items match well, items sharing no word with the query are left out.
+ * Builds the single result list of the "All" search view. YouTube's own order is kept: it knows how
+ * popular a song is, and finds songs by their lyrics or by a title in another alphabet, which
+ * comparing words can't. On top of that:
+ * - podcasts, episodes and profiles go to the end,
+ * - the user's own songs that match the query move up,
+ * - when enough items match well, artists, playlists and similar that share no word with the query
+ *   are left out.
  */
 object SearchRelevance {
     private val combiningMarks = Regex("""\p{M}+""")
@@ -78,85 +75,70 @@ object SearchRelevance {
         return typed.all { wordMatch(it, words) > 0.0 }
     }
 
-    fun score(
-        query: String,
-        item: YTItem,
-        youtubeRank: Int,
-    ): Double {
-        val q = normalize(query)
-        val typed = tokens(query).toSet()
-        val cover = coverage(query, item)
-        var score = cover * 60
-
-        if (cover > 0) {
-            // The name without "(Official Video)", "[Lyrics]" and similar extras.
-            val coreTitle = OfficialSongMatcher.normalize(item.title.replace(apostrophes, ""))
-            val title = normalize(item.title)
-            val artist = normalize(artistText(item))
-            val exact =
-                q == title || q == coreTitle ||
-                    (artist.isNotEmpty() && (q == "$coreTitle $artist" || q == "$artist $coreTitle"))
-            score +=
-                if (exact) {
-                    40.0
-                } else {
-                    // How much of the name is made of typed words: "Kuzu Kuzu" for "tarkan kuzu kuzu"
-                    // beats "Kuzu Kuzu (Remix) feat. Someone".
-                    val titleWords = coreTitle.split(' ').filter { it.isNotEmpty() }
-                    if (titleWords.isEmpty()) 0.0 else 20.0 * titleWords.count { it in typed } / titleWords.size
-                }
+    private fun isMusic(item: YTItem): Boolean =
+        when (item) {
+            is SongItem -> !item.isEpisode
+            is ArtistItem -> !item.isProfile
+            is AlbumItem -> true
+            is PlaylistItem -> !item.isPodcast
+            is PodcastItem, is EpisodeItem -> false
         }
 
-        score +=
-            when (item) {
-                is SongItem ->
-                    when {
-                        item.isEpisode -> -15.0
-                        item.isVideoSong -> 3.0
-                        else -> 6.0
-                    }
-                is ArtistItem -> if (item.isProfile) -15.0 else 2.0
-                is AlbumItem -> 0.0
-                is PlaylistItem -> if (item.isPodcast) -15.0 else -4.0
-                is PodcastItem, is EpisodeItem -> -15.0
-            }
+    private fun hasOfficialSong(items: List<YTItem>): Boolean = items.any { it is SongItem && !it.isVideoSong && !it.isEpisode }
 
-        score -= minOf(youtubeRank, 40) * 0.3
-        return score
-    }
+    /** Takes from [first] and [second] in turns, [first] starting. */
+    fun <T> interleave(
+        first: List<T>,
+        second: List<T>,
+    ): List<T> =
+        buildList(first.size + second.size) {
+            for (i in 0 until maxOf(first.size, second.size)) {
+                first.getOrNull(i)?.let(::add)
+                second.getOrNull(i)?.let(::add)
+            }
+        }
 
     /**
-     * [items] in YouTube's order (best first, duplicates allowed). Returns them sorted by relevance,
-     * without duplicates and, when at least [minGoodMatches] items match well, without the items
-     * that share no word with the query.
+     * [summary]: YouTube's results for the query, in its order. [music]: results of the songs and
+     * videos searches, in their order. They follow the summary, or are mixed into it when YouTube
+     * left the official songs out of the summary.
      *
-     * [alsoMatches]: YouTube's spelling fix of the query, if any. An item is scored against both and
-     * keeps the better score, so "tarkn" still finds "Tarkan".
-     * [knownIds]: songs in the user's library or listening history; when they match the query
-     * they get a boost.
+     * [alsoMatches]: YouTube's spelling fix of the query, if any; matching either text counts.
+     * [knownIds]: songs in the user's library or listening history.
      */
     fun rank(
         query: String,
-        items: List<YTItem>,
+        summary: List<YTItem>,
+        music: List<YTItem> = emptyList(),
         minGoodMatches: Int = 5,
         alsoMatches: String? = null,
         knownIds: Set<String> = emptySet(),
     ): List<YTItem> {
-        val queries = listOfNotNull(query, alsoMatches?.takeIf { it.isNotBlank() && normalize(it) != normalize(query) })
-        val unique = items.distinctBy { it.id }.withIndex().toList()
-        val coverages = unique.map { item -> queries.maxOf { coverage(it, item.value) } }
-        val dropUnrelated = coverages.count { it >= 0.5 } >= minGoodMatches
-        return unique
-            .filter { !dropUnrelated || coverages[it.index] > 0.0 }
-            .sortedByDescending { item ->
-                val base = queries.maxOf { score(it, item.value, item.index) }
-                val known = if (item.value.id in knownIds && coverages[item.index] >= 0.5) KNOWN_BOOST else 0.0
-                base + known
-            }.map { it.value }
+        val queries = listOfNotNull(query, alsoMatches?.takeIf { it.isNotBlank() })
+        val merged = if (!hasOfficialSong(summary) && hasOfficialSong(music)) interleave(music, summary) else summary + music
+        val unique = merged.distinctBy { it.id }
+        val coverages = unique.associate { item -> item.id to queries.maxOf { coverage(it, item) } }
+        val dropUnrelated = coverages.values.count { it >= 0.5 } >= minGoodMatches
+        // A song YouTube itself lists for the query is there for a reason (lyrics, another alphabet).
+        val listedSongs = summary.filter { it is SongItem && !it.isEpisode }.mapTo(HashSet()) { it.id }
+        val (musicItems, others) =
+            unique
+                .filter { !dropUnrelated || coverages.getValue(it.id) > 0.0 || it.id in listedSongs }
+                .partition(::isMusic)
+        return musicItems
+            .withIndex()
+            .sortedBy { (index, item) ->
+                when {
+                    item.id !in knownIds -> index
+                    queries.any { isCloseMatch(it, item) } -> -1
+                    coverages.getValue(item.id) >= 0.5 -> index - KNOWN_BOOST
+                    else -> index
+                }
+            }.map { it.value } + others
     }
 
-    /** Extra score for a matching song the user already has or has listened to. */
-    const val KNOWN_BOOST = 15.0
+    /** How many places a matching song the user already has or has listened to moves up. */
+    private const val KNOWN_BOOST = 5
 
     /**
      * True when every word of [title] was typed, ignoring punctuation and case: "THANATOS -IF I CAN'T
@@ -193,12 +175,11 @@ object SearchRelevance {
     }
 
     /**
-     * The large "Top result" card. YouTube's pick stays unless it matches the query clearly worse
-     * than the best ranked item (e.g. "thanatos if i cant be yours" → an unrelated song that only
-     * shares the album), in which case the best ranked item takes its place.
-     *
-     * [knownIds]: the user's own songs. When one of them is exactly what was typed and YouTube's
-     * pick is not (another mix, a cover, a re-upload), the user's song is shown instead.
+     * The large "Top result" card. YouTube's pick stays, except when:
+     * - one of the user's own songs ([knownIds]) is exactly what was typed and YouTube's pick is not
+     *   (another mix, a cover, a re-upload),
+     * - YouTube's pick shares no word with a long query while another result is exactly what was typed
+     *   (e.g. "thanatos if i cant be yours" → a song that only shares the album).
      */
     fun pickTop(
         query: String,
@@ -207,12 +188,16 @@ object SearchRelevance {
         alsoMatches: String? = null,
         knownIds: Set<String> = emptySet(),
     ): YTItem? {
-        val best = ranked.firstOrNull() ?: return youtubeTop
-        if (youtubeTop == null) return best
+        if (youtubeTop == null) return ranked.firstOrNull()
         if (youtubeTop.id !in knownIds && !titleWithinQuery(query, youtubeTop.title)) {
             ranked.firstOrNull { it.id in knownIds && it is SongItem && isCloseMatch(query, it) }?.let { return it }
         }
-        fun cover(item: YTItem) = maxOf(coverage(query, item), alsoMatches?.let { coverage(it, item) } ?: 0.0)
-        return if (cover(youtubeTop) + 0.25 >= cover(best)) youtubeTop else best
+        val unrelated = listOfNotNull(query, alsoMatches).all { coverage(it, youtubeTop) == 0.0 }
+        if (unrelated && tokens(query).size >= MIN_WORDS_TO_REPLACE_TOP) {
+            ranked.firstOrNull { isCloseMatch(query, it) }?.let { return it }
+        }
+        return youtubeTop
     }
+
+    private const val MIN_WORDS_TO_REPLACE_TOP = 3
 }

@@ -28,14 +28,25 @@ data class SearchSpellCorrection(
     val autoCorrected: Boolean,
 )
 
+/** [itemOrder]: item ids in the order YouTube sent them, before they were grouped into sections. */
 data class SearchSummaryPage(
     val summaries: List<SearchSummary>,
     val spellCorrection: SearchSpellCorrection? = null,
+    val itemOrder: List<String> = emptyList(),
 ) {
+    /** Every item once, in YouTube's own order, which is its relevance order. */
+    fun itemsInOrder(): List<YTItem> {
+        val position = itemOrder.withIndex().associate { it.value to it.index }
+        return summaries
+            .flatMap { it.items }
+            .distinctBy { it.id }
+            .sortedBy { position[it.id] ?: Int.MAX_VALUE }
+    }
+
     fun filterExplicit(enabled: Boolean) =
         if (enabled || ContentBlocker.active) {
-            SearchSummaryPage(
-                summaries.mapNotNull { s ->
+            copy(
+                summaries = summaries.mapNotNull { s ->
                     SearchSummary(
                         title = s.title,
                         items =
@@ -51,8 +62,8 @@ data class SearchSummaryPage(
 
     fun filterVideoSongs(disableVideos: Boolean) =
         if (disableVideos) {
-            SearchSummaryPage(
-                summaries.mapNotNull { s ->
+            copy(
+                summaries = summaries.mapNotNull { s ->
                     SearchSummary(
                         title = s.title,
                         items =
@@ -68,8 +79,8 @@ data class SearchSummaryPage(
 
     fun filterYoutubeShorts(enabled: Boolean = false) =
         if (enabled || com.metrolist.innertube.models.NonMusicalVideos.hide) {
-            SearchSummaryPage(
-                summaries.mapNotNull { s ->
+            copy(
+                summaries = summaries.mapNotNull { s ->
                     SearchSummary(
                         title = s.title,
                         items =
@@ -110,8 +121,8 @@ data class SearchSummaryPage(
                 sections[0][0] = official
             }
         }
-        return SearchSummaryPage(
-            summaries.mapIndexed { index, summary ->
+        return copy(
+            summaries = summaries.mapIndexed { index, summary ->
                 summary.copy(items = sections[index].distinctBy { it.id }.preferOfficialSongs())
             },
         )
