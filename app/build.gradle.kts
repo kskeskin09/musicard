@@ -305,6 +305,10 @@ dependencies {
 
     implementation(libs.ucrop)
 
+    // QR codes for shared taste playlists: drawing mine, reading a friend's
+    implementation(libs.zxing.core)
+    implementation(libs.zxing.embedded)
+
     implementation(libs.shimmer)
 
     implementation(libs.media3)

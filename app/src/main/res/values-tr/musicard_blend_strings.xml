@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Musicard: shared taste playlists -->
+<resources>
+    <string name="blend_title">Ortak zevk</string>
+    <string name="blend_create">Arkadaşınla ortak liste</string>
+    <string name="blend_how">Arkadaşın bu kodu kendi Musicard\'ında okutsun. Sonra sen de onunkini okut.</string>
+    <string name="blend_scan">Arkadaşının kodunu okut</string>
+    <string name="blend_scan_prompt">Kamerayı arkadaşının koduna tut</string>
+    <string name="blend_working">Listeniz hazırlanıyor…</string>
+    <string name="blend_send_link">Bağlantımı gönder</string>
+    <string name="blend_paste_link">Bağlantıyı yapıştır</string>
+    <string name="blend_share_text">Musicard\'da müzik zevkimiz ne kadar uyuyor, bakalım:</string>
+    <string name="blend_privacy">Kodda adın ve en çok dinlediklerinin özeti var: şarkılar, sanatçılar, türler ve günün saatleri. Musicard bunu hiçbir yere yüklemez, yalnızca kodu gösterdiğin veya gönderdiğin kişi görür.</string>
+    <string name="blend_no_history">Önce birkaç şarkı dinle. Kodun, dinlediklerinden oluşur.</string>
+    <string name="blend_error_code">Bu bir ortak zevk kodu değil. Arkadaşından yeni bir kod iste.</string>
+    <string name="blend_error_own">Bu senin kendi kodun. Arkadaşınınkini okut.</string>
+    <string name="blend_error_offline">Arkadaşının şarkıları yüklenemedi. İnternetini kontrol edip tekrar dene.</string>
+    <string name="blend_received">%1$s müzik zevkini seninle paylaştı</string>
+    <string name="blend_make">Ortak listemizi yap</string>
+    <string name="blend_name_title">Arkadaşın adını nasıl görsün?</string>
+    <string name="blend_name_save">Devam et</string>
+    <string name="blend_percent">%%%1$d</string>
+    <string name="blend_match_label">Zevk uyumunuz</string>
+    <string name="blend_match_twins">Müzik ikizisiniz</string>
+    <string name="blend_match_close">Aynı kulaklığı paylaşabilirsiniz</string>
+    <string name="blend_match_middle">Ortada buluşuyorsunuz</string>
+    <string name="blend_match_far">Birbirinize gösterecek çok şeyiniz var</string>
+    <string name="blend_match_opposite">Zıt kutuplar birbirini çeker</string>
+    <string name="blend_shared_songs">ortak şarkı</string>
+    <string name="blend_shared_artists">ortak sanatçı</string>
+    <string name="blend_shared_genres">ortak tür</string>
+    <string name="blend_song_label">Sizi birleştiren şarkı</string>
+    <string name="blend_song_ranks">Senin listende %1$d. sırada, %2$s için %3$d. sırada.</string>
+    <string name="blend_artists_label">Ortak sanatçılarınız</string>
+    <string name="blend_artist_title">İkinizin de en çok sevdiği sanatçı</string>
+    <string name="blend_ranks_short">%1$s %2$d. · %3$s %4$d.</string>
+    <string name="blend_genres_label">Ortak türleriniz</string>
+    <string name="blend_hours_label">Dinleme saatleriniz</string>
+    <string name="blend_hours_night">İkiniz de gece dinliyorsunuz</string>
+    <string name="blend_hours_morning">İkiniz de sabah dinliyorsunuz</string>
+    <string name="blend_hours_afternoon">İkiniz de öğleden sonra dinliyorsunuz</string>
+    <string name="blend_hours_evening">İkiniz de akşam dinliyorsunuz</string>
+    <string name="blend_day_night">Gece</string>
+    <string name="blend_day_morning">Sabah</string>
+    <string name="blend_day_afternoon">Öğleden s.</string>
+    <string name="blend_day_evening">Akşam</string>
+    <string name="blend_swap_title">Birkaç şarkı takas edin</string>
+    <string name="blend_swap_from_friend">%1$s sana öneriyor</string>
+    <string name="blend_swap_from_me">Sen öneriyorsun: %1$s için</string>
+    <string name="blend_summary_artist">Ortak sanatçınız</string>
+    <string name="blend_summary_genre">Ortak türünüz: %1$s</string>
+    <string name="blend_card_song">Sizi birleştiren: %1$s</string>
+    <string name="blend_refresh">Yeni kodlarla yenile</string>
+    <string name="blend_source_both">İkiniz</string>
+    <string name="blend_source_new">Öneri</string>
+</resources>

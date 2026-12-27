@@ -8,15 +8,12 @@ package com.metrolist.music.ui.screens.wrapped
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,27 +21,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.pager.VerticalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,7 +43,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -65,9 +53,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil3.compose.AsyncImage
 import com.metrolist.music.LocalNavController
 import com.metrolist.music.LocalPlayerConnection
@@ -89,16 +74,9 @@ import java.time.Month
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
-import android.view.HapticFeedbackConstants
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.border
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.foundation.isSystemInDarkTheme
 import com.metrolist.music.constants.AppLogoKey
 import com.metrolist.music.constants.LogoThemeKey
@@ -138,33 +116,7 @@ private val PageColors =
 fun WrappedScreen(viewModel: WrapViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsState()
     val navController = LocalNavController.current
-    val playerConnection = LocalPlayerConnection.current
-    val scope = rememberCoroutineScope()
-    val audio = remember(playerConnection) { playerConnection?.let { WrapAudio(it.service, scope, viewModel.repository) } }
-    val lifecycleOwner = LocalLifecycleOwner.current
-
-    // The app's own music pauses while Wrap plays its card songs, and comes back afterwards.
-    DisposableEffect(playerConnection, audio) {
-        val mainPlayer = playerConnection?.player
-        val resumeMain = mainPlayer?.isPlaying == true
-        mainPlayer?.pause()
-        val observer =
-            LifecycleEventObserver { _, event ->
-                when (event) {
-                    Lifecycle.Event.ON_PAUSE -> audio?.pause()
-                    Lifecycle.Event.ON_RESUME -> audio?.resume()
-                    else -> Unit
-                }
-            }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-            audio?.release()
-            if (mainPlayer != null && resumeMain && mainPlayer.playbackState != androidx.media3.common.Player.STATE_IDLE) {
-                mainPlayer.play()
-            }
-        }
-    }
+    val audio = rememberStoryAudio(viewModel.repository)
 
     Box(
         modifier =
@@ -175,7 +127,7 @@ fun WrappedScreen(viewModel: WrapViewModel = hiltViewModel()) {
         when (val current = state) {
             is WrapUiState.Ready -> WrapStory(current, audio, viewModel, onClose = { navController.navigateUp() })
             else -> {
-                WrapBackground(WrapPage.INTRO)
+                StoryBackground(PageColors.getValue(WrapPage.INTRO), seed = WrapPage.INTRO.ordinal)
                 Column(
                     modifier = Modifier.align(Alignment.Center).padding(32.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -198,280 +150,39 @@ fun WrappedScreen(viewModel: WrapViewModel = hiltViewModel()) {
 }
 
 @Composable
-private fun CloseButton(
-    modifier: Modifier,
-    onClick: () -> Unit,
-) {
-    IconButton(
-        onClick = onClick,
-        modifier = modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 8.dp, end = 4.dp),
-    ) {
-        Icon(painterResource(R.drawable.close), contentDescription = stringResource(R.string.close), tint = Color.White)
-    }
-}
-
-@Composable
 private fun WrapStory(
     ready: WrapUiState.Ready,
     audio: WrapAudio?,
     viewModel: WrapViewModel,
     onClose: () -> Unit,
 ) {
-    val pages = ready.pages
-    val pagerState = rememberPagerState { pages.size }
-    val scope = rememberCoroutineScope()
-    // A song picked by tapping on the top songs card replaces that card's song.
-    val picked = remember { mutableStateMapOf<WrapPage, WrapSong>() }
-    val context = LocalContext.current
-    val view = LocalView.current
-    // Each card's bubbles take their colours from the cover of the card's own song. A song the
-    // user taps later doesn't change them (Kerem asked for this).
-    val coverPalettes = remember { mutableStateMapOf<WrapPage, List<Color>>() }
-
-    LaunchedEffect(ready) {
-        pages.forEach { page ->
-            val url = ready.songs[page]?.thumbnailUrl ?: return@forEach
-            launch { coverColors(context, url)?.let { coverPalettes[page] = it } }
-        }
-    }
-
-    // Each card stays at most CARD_MS, then the story moves on by itself. The timer starts over on
-    // every card, and holds while a swipe is under way or the app is in the background.
-    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
-    val currentPage = pagerState.currentPage
-    val cardProgress = remember(currentPage) { Animatable(0f) }
-    val timerRunning = lifecycleState.isAtLeast(Lifecycle.State.RESUMED) && !pagerState.isScrollInProgress
-    LaunchedEffect(cardProgress, timerRunning) {
-        if (!timerRunning) return@LaunchedEffect
-        val left = ((1f - cardProgress.value) * CARD_MS).toInt()
-        if (left > 0) cardProgress.animateTo(1f, tween(left, easing = LinearEasing))
-        if (currentPage < pages.lastIndex) {
-            // Runs on its own scope: the swipe pauses this timer, which must not stop the swipe.
-            scope.launch { pagerState.animateScrollToPage(currentPage + 1) }
-        }
-    }
-
-    LaunchedEffect(pagerState, audio) {
-        var first = true
-        snapshotFlow { pagerState.currentPage }.collect { index ->
-            if (!first) view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-            first = false
-            val page = pages[index]
-            audio?.play(picked[page] ?: ready.songs[page])
-            pages.getOrNull(index + 1)?.let { next -> audio?.preload(ready.songs[next]) }
-        }
-    }
-
-    VerticalPager(state = pagerState, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { index ->
-        val page = pages[index]
-        val layer = rememberGraphicsLayer()
-        CompositionLocalProvider(
-            LocalWrapActive provides (pagerState.currentPage == index),
-            LocalReveal provides remember(index) { RevealOrder() },
-        ) {
-            Box(Modifier.fillMaxSize()) {
-                Box(
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .drawWithContent {
-                                layer.record { this@drawWithContent.drawContent() }
-                                drawLayer(layer)
-                            }.pointerInput(index) {
-                                detectTapGestures { offset ->
-                                    scope.launch {
-                                        if (offset.x < size.width / 3f) {
-                                            if (index > 0) pagerState.animateScrollToPage(index - 1)
-                                        } else if (index < pages.lastIndex) {
-                                            pagerState.animateScrollToPage(index + 1)
-                                        }
-                                    }
-                                }
-                            },
-                ) {
-                    WrapBackground(page, coverPalettes[page])
-                    Column(
-                        modifier =
-                            Modifier
-                                .fillMaxSize()
-                                .windowInsetsPadding(WindowInsets.safeDrawing)
-                                .padding(horizontal = 22.dp),
-                    ) {
-                        Spacer(Modifier.height(64.dp))
-                        Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                            PageContent(
-                                page = page,
-                                ready = ready,
-                                viewModel = viewModel,
-                                onStart = { scope.launch { pagerState.animateScrollToPage(1) } },
-                                onPickSong = { song ->
-                                    picked[page] = song
-                                    audio?.play(song)
-                                },
-                                onPlayTop = {
-                                    audio?.pause()
-                                    onClose()
-                                },
-                            )
-                        }
-                        // Room for the share button below every card but the intro and the summary.
-                        Spacer(Modifier.height(if (page.hasShareButton) 64.dp else 16.dp))
-                    }
-                }
-                if (page.hasShareButton) {
-                    // Sits outside the recorded layer, so it isn't part of the shared picture.
-                    Box(
-                        modifier =
-                            Modifier
-                                .align(Alignment.BottomStart)
-                                .windowInsetsPadding(WindowInsets.safeDrawing)
-                                .padding(start = 18.dp, bottom = 14.dp)
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.2f))
-                                .border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape)
-                                .clickable {
-                                    scope.launch {
-                                        val bitmap = layer.toImageBitmap().asAndroidBitmap()
-                                        shareImage(context, bitmap, "musicard-wrap-${ready.stats.year}-${page.name.lowercase()}.png")
-                                    }
-                                },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.share),
-                            contentDescription = stringResource(R.string.wrap_share),
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
-            pages.indices.forEach { i ->
-                // Cards already seen are white, cards to come are gray, and the card on screen
-                // fills from gray to white as its time runs out.
-                Box(
-                    modifier =
-                        Modifier
-                            .weight(1f)
-                            .height(3.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(Color.White.copy(alpha = if (i < currentPage) 1f else 0.3f))
-                            .drawBehind {
-                                if (i == currentPage) {
-                                    drawRect(Color.White, size = size.copy(width = size.width * cardProgress.value))
-                                }
-                            },
+    StoryCards(
+        cards =
+            ready.pages.map { page ->
+                StoryCard(
+                    name = page.name.lowercase(),
+                    colors = PageColors.getValue(page),
+                    seed = page.ordinal,
+                    song = ready.songs[page],
+                    hasShareButton = page.hasShareButton,
                 )
-            }
-        }
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = stringResource(R.string.wrap_title, ready.stats.year),
-                color = Color.White.copy(alpha = 0.85f),
-                fontWeight = FontWeight.Bold,
-                fontSize = 14.sp,
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(onClick = onClose) {
-                Icon(painterResource(R.drawable.close), contentDescription = stringResource(R.string.close), tint = Color.White)
-            }
-        }
-    }
-}
-
-@Composable
-private fun WrapBackground(
-    page: WrapPage,
-    cover: List<Color>? = null,
-) {
-    val target = cover ?: PageColors.getValue(page)
-    val colors = target.mapIndexed { i, color -> animateColorAsState(color, tween(900), label = "wrap_bg_$i").value }
-    // Only the card on screen moves; the cards kept ready on either side stay still.
-    WrapBubbles(colors = colors, seed = page.ordinal, loopMs = 120_000, animated = LocalWrapActive.current)
-}
-
-@Composable
-private fun Cover(
-    url: String?,
-    sizeDp: Int,
-    shape: androidx.compose.ui.graphics.Shape,
-    modifier: Modifier = Modifier,
-) {
-    AsyncImage(
-        model = url?.resize(sizeDp * 3, sizeDp * 3),
-        contentDescription = null,
-        contentScale = ContentScale.Crop,
-        modifier =
-            modifier
-                .reveal()
-                .size(sizeDp.dp)
-                .clip(shape)
-                .background(Color.White.copy(alpha = 0.15f)),
-    )
-}
-
-@Composable
-private fun Label(text: String) {
-    Text(
-        text.uppercase(),
-        color = Color.White.copy(alpha = 0.75f),
-        fontSize = 12.sp,
-        letterSpacing = 2.sp,
-        fontWeight = FontWeight.Medium,
-        modifier = Modifier.reveal(),
-    )
-}
-
-@Composable
-private fun Title(
-    text: String,
-    size: Int = 26,
-) {
-    Text(
-        text,
-        color = Color.White,
-        fontFamily = WrapDisplayFont,
-        fontSize = size.sp,
-        lineHeight = (size * 1.2).sp,
-        modifier = Modifier.reveal(),
-    )
-}
-
-@Composable
-private fun Body(
-    text: String,
-    alpha: Float = 0.85f,
-) {
-    Text(text, color = Color.White.copy(alpha = alpha), fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.reveal())
-}
-
-@Composable
-private fun Panel(
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    Column(
-        modifier =
-            modifier
-                .reveal()
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(Color.Black.copy(alpha = 0.25f))
-                .padding(12.dp),
-    ) {
-        CompositionLocalProvider(LocalReveal provides null) { content() }
+            },
+        title = stringResource(R.string.wrap_title, ready.stats.year),
+        shareName = "musicard-wrap-${ready.stats.year}",
+        audio = audio,
+        onClose = onClose,
+    ) { index, controls ->
+        PageContent(
+            page = ready.pages[index],
+            ready = ready,
+            viewModel = viewModel,
+            onStart = { controls.goTo(1) },
+            onPickSong = controls.pickSong,
+            onPlayTop = {
+                audio?.pause()
+                onClose()
+            },
+        )
     }
 }
 
@@ -682,7 +393,7 @@ private fun TopSongsPage(
     val enterSpec = tween<IntSize>(480, easing = FastOutSlowInEasing)
     CompositionLocalProvider(LocalReveal provides null) {
         Text(
-            stringResource(R.string.wrap_top_songs_label).uppercase(),
+            stringResource(R.string.wrap_top_songs_label).uppercase(Locale.getDefault()),
             color = Color.White.copy(alpha = 0.75f),
             fontSize = 12.sp,
             letterSpacing = 2.sp,
@@ -1408,6 +1119,3 @@ private fun StoryList(
         )
     }
 }
-
-/** How long a Wrap card stays before the story moves on by itself (Kerem asked for 15 s). */
-private const val CARD_MS = 15_000

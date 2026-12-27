@@ -44,6 +44,7 @@ fun CreatePlaylistDialog(
     initialTextFieldValue: String? = null,
     allowSyncing: Boolean = true,
     onPlaylistCreated: ((String) -> Unit)? = null,
+    onSharedTaste: (() -> Unit)? = null,
 ) {
     val syncUtils = LocalSyncUtils.current
     val coroutineScope = rememberCoroutineScope()
@@ -62,6 +63,7 @@ fun CreatePlaylistDialog(
         initialName = initialTextFieldValue ?: "",
         isNew = true,
         showSync = allowSyncing && isSignedIn,
+        onSharedTaste = onSharedTaste,
         onSyncChangeRequest = { wanted, answer ->
             if (!wanted) {
                 answer(true)
