@@ -23,6 +23,7 @@ import kotlin.math.sqrt
  * @param audibleStartMs where the sound starts, after any silence
  * @param audibleEndMs where the sound ends, before any silence
  * @param strengths how clearly each beat is heard, 1 being an average moment of the piece
+ * @param loudness how loud the piece is over time, if that was measured
  */
 data class BeatGrid(
     val periodMs: Double,
@@ -31,6 +32,7 @@ data class BeatGrid(
     val audibleStartMs: Double,
     val audibleEndMs: Double,
     val strengths: List<Float> = emptyList(),
+    val loudness: Loudness? = null,
 ) {
     val bpm: Double get() = 60_000.0 / periodMs
 

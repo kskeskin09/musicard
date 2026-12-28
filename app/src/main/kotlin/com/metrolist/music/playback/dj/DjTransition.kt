@@ -19,6 +19,8 @@ import kotlin.math.roundToInt
  * @param durationMs length of the blend, in the playing song's time
  * @param tempoRatio how much faster than normal the next song plays during the blend
  * @param beatMs distance between beats of the busier song, in the playing song's time
+ * @param playingLoudness how loud the end of the playing song is
+ * @param nextLoudness how loud the start of the next song is
  */
 data class DjTransition(
     val outMs: Double,
@@ -26,6 +28,8 @@ data class DjTransition(
     val durationMs: Double,
     val tempoRatio: Double,
     val beatMs: Double,
+    val playingLoudness: Loudness? = null,
+    val nextLoudness: Loudness? = null,
 ) {
     /** How far the next song's beats are ahead (positive) or behind, in the playing song's time. */
     fun beatErrorMs(
@@ -41,6 +45,28 @@ data class DjTransition(
         outPositionMs: Double,
         inPositionMs: Double,
     ): Double = (inPositionMs - inMs) / tempoRatio - (outPositionMs - outMs)
+
+    /**
+     * Volumes of both songs, which together stay as loud as the songs are.
+     *
+     * @param playingGain how much louder or softer than stored the playing song is played
+     */
+    fun volumesAt(
+        outPositionMs: Double,
+        inPositionMs: Double,
+        playingGain: Double,
+        nextGain: Double,
+    ): BlendVolumes.Volumes {
+        val playing = playingGain * playingGain
+        val next = nextGain * nextGain
+        return BlendVolumes.at(
+            progress = (outPositionMs - outMs) / durationMs,
+            playingNow = (playingLoudness?.at(outPositionMs) ?: 0.0) * playing,
+            playingUsual = (playingLoudness?.usual ?: 0.0) * playing,
+            nextNow = (nextLoudness?.at(inPositionMs) ?: 0.0) * next,
+            nextUsual = (nextLoudness?.usual ?: 0.0) * next,
+        )
+    }
 
     companion object {
         /** More than this and the stretched song sounds wrong. */
@@ -66,13 +92,15 @@ data class DjTransition(
         /** Of the moments in that part, any with beats nearly as clear as the clearest will do. */
         private const val CLEAR_ENOUGH = 0.8
 
+        /** In a fading ending, moments with less than this share of the best one's power are too quiet. */
+        private const val LOUD_ENOUGH = 0.5
+
         /**
          * @param ending beats near the end of the playing song
          * @param endingDurationMs length of the playing song
          * @param beginning beats at the start of the next song
          * @param blendMs the blend length asked for; it is rounded to whole bars, and shortened when
          *   the last part of the song has no room for it
-         * @param notBeforeMs earliest moment to start at, when a part of the song's end is over already
          * @return null when the tempos are too far apart or there is no room at all
          */
         fun plan(
@@ -80,7 +108,6 @@ data class DjTransition(
             endingDurationMs: Double,
             beginning: BeatGrid,
             blendMs: Double,
-            notBeforeMs: Double = 0.0,
         ): DjTransition? {
             val tempoRatio = tempoRatio(ending.bpm, beginning.bpm) ?: return null
             val isSameTempo = abs(ending.bpm / beginning.bpm - tempoRatio) < 1e-9
@@ -88,17 +115,17 @@ data class DjTransition(
             var inBeat = 0
             while (beginning.beatMs(inBeat) < beginning.audibleStartMs) inBeat++
 
-            val earliestMs = maxOf(earliestStartMs(endingDurationMs), notBeforeMs)
-            val firstBeat = ceil((earliestMs - ending.firstBeatMs) / ending.periodMs).toInt().coerceAtLeast(0)
+            val firstBeat = ceil((earliestStartMs(endingDurationMs) - ending.firstBeatMs) / ending.periodMs).toInt().coerceAtLeast(0)
             val barMs = ending.periodMs * BeatGrid.BEATS_PER_BAR
             for (bars in (blendMs / barMs).roundToInt().coerceAtLeast(1) downTo 1) {
                 val beats = bars * BeatGrid.BEATS_PER_BAR
                 val lastBeat = floor((ending.audibleEndMs - ending.firstBeatMs) / ending.periodMs).toInt() - beats
-                val moments =
+                val onTheBar =
                     (firstBeat..lastBeat).filter {
                         !isSameTempo || ending.beatInBar(it) == beginning.beatInBar(inBeat)
                     }
-                if (moments.isEmpty()) continue
+                if (onTheBar.isEmpty()) continue
+                val moments = loudEnough(ending, onTheBar, beats)
 
                 fun clarity(beat: Int) = (beat until beat + beats).sumOf { (ending.strengths.getOrNull(it) ?: 0f).toDouble() }
                 val clearest = moments.maxOf(::clarity)
@@ -110,9 +137,24 @@ data class DjTransition(
                     durationMs = bars * barMs,
                     tempoRatio = tempoRatio,
                     beatMs = minOf(ending.periodMs, beginning.periodMs / tempoRatio),
+                    playingLoudness = ending.loudness,
+                    nextLoudness = beginning.loudness,
                 )
             }
             return null
+        }
+
+        /** Leaves out the moments at which the playing song has already faded away. */
+        private fun loudEnough(
+            ending: BeatGrid,
+            moments: List<Int>,
+            beats: Int,
+        ): List<Int> {
+            val loudness = ending.loudness ?: return moments
+            // The last quarter doesn't matter, as the song is hardly heard by then.
+            val quietest = moments.associateWith { beat -> (0..3).minOf { loudness.at(ending.beatMs(beat + beats * it / 4)) } }
+            val enough = minOf(quietest.values.max(), loudness.usual) * LOUD_ENOUGH
+            return moments.filter { quietest.getValue(it) >= enough }
         }
     }
 }

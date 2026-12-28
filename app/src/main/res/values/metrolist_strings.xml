@@ -384,6 +384,7 @@
     <string name="no_blend_no_beat_at_end">no steady beat at the end</string>
     <string name="no_blend_no_beat_at_start">no steady beat at the start</string>
     <string name="no_blend_no_room">no room left at the end</string>
+    <string name="no_blend_moment_over">the blend moment has passed</string>
     <string name="no_blend_not_loaded">song not loaded in time</string>
     <string name="no_blend_end_not_loaded">couldn\'t load the end of this song</string>
     <string name="no_blend_start_not_loaded">couldn\'t load the next song</string>

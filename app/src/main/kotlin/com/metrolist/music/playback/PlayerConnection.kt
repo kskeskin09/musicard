@@ -28,6 +28,7 @@ import com.metrolist.music.db.entities.Song
 import com.metrolist.music.extensions.currentMetadata
 import com.metrolist.music.extensions.getCurrentQueueIndex
 import com.metrolist.music.extensions.getQueueWindows
+import com.metrolist.music.extensions.matchQueueKeys
 import com.metrolist.music.extensions.metadata
 import com.metrolist.music.extensions.togglePlayPause
 import com.metrolist.music.extensions.withUpdatedMetadata
@@ -223,6 +224,9 @@ class PlayerConnection(
 
     private var attachedPlayer: Player? = null
 
+    /** Keys the songs of the attached player had in the player before it. */
+    private var keptQueueKeys = emptyMap<Any, Any>()
+
     init {
         scope.launch {
             service.playerFlow.collect { newPlayer ->
@@ -248,13 +252,17 @@ class PlayerConnection(
         playWhenReady.value = newPlayer.playWhenReady
         mediaMetadata.value = newPlayer.currentMetadata
         queueTitle.value = service.displayQueueTitle
-        queueWindows.value = newPlayer.getQueueWindows()
+        keptQueueKeys = matchQueueKeys(before = queueWindows.value, after = newPlayer.getQueueWindows())
+        queueWindows.value = newPlayer.queueWindowsWithKeptKeys()
         currentWindowIndex.value = newPlayer.getCurrentQueueIndex()
         currentMediaItemIndex.value = newPlayer.currentMediaItemIndex
         shuffleModeEnabled.value = newPlayer.shuffleModeEnabled
         repeatMode.value = newPlayer.repeatMode
         Timber.tag(TAG).d("Attached to new player instance: $newPlayer")
     }
+
+    private fun Player.queueWindowsWithKeptKeys(): List<Timeline.Window> =
+        getQueueWindows().onEach { it.uid = keptQueueKeys[it.uid] ?: it.uid }
 
     /** With [keepShuffle], shuffle stays as it is even when it is set to turn off for every new list. */
     fun playQueue(
@@ -654,7 +662,7 @@ class PlayerConnection(
         timeline: Timeline,
         reason: Int,
     ) {
-        queueWindows.value = player.getQueueWindows()
+        queueWindows.value = player.queueWindowsWithKeptKeys()
         queueTitle.value = service.displayQueueTitle
         currentMediaItemIndex.value = player.currentMediaItemIndex
         currentWindowIndex.value = player.getCurrentQueueIndex()
@@ -663,7 +671,7 @@ class PlayerConnection(
 
     override fun onShuffleModeEnabledChanged(enabled: Boolean) {
         shuffleModeEnabled.value = enabled
-        queueWindows.value = player.getQueueWindows()
+        queueWindows.value = player.queueWindowsWithKeptKeys()
         currentWindowIndex.value = player.getCurrentQueueIndex()
         updateCanSkipPreviousAndNext()
     }
