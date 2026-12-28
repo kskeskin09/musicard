@@ -61,7 +61,9 @@ constructor(
             _myCode.value =
                 when {
                     repository.myName().isBlank() -> MyCodeState.NeedsName
-                    else -> repository.myProfile()?.let(MyCodeState::Ready) ?: MyCodeState.NoHistory
+                    else ->
+                        repository.myProfile()?.let { MyCodeState.Ready(it.copy(avatar = repository.myAvatar())) }
+                            ?: MyCodeState.NoHistory
                 }
         }
     }

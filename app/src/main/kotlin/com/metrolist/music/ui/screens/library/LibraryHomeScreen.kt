@@ -34,7 +34,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -107,6 +106,7 @@ import com.metrolist.music.db.entities.LocalItem
 import com.metrolist.music.db.entities.Playlist
 import com.metrolist.music.ui.component.CreatePlaylistDialog
 import com.metrolist.music.ui.component.LibrarySortButton
+import com.metrolist.music.ui.component.LibraryAddButton
 import com.metrolist.music.ui.component.LocalMenuState
 import com.metrolist.music.ui.menu.AlbumMenu
 import com.metrolist.music.ui.menu.ArtistMenu
@@ -452,8 +452,9 @@ fun LibraryHomeScreen(
             }
         }
 
-        FloatingActionButton(
-            onClick = { showCreatePlaylistDialog = true },
+        LibraryAddButton(
+            onPlaylist = { showCreatePlaylistDialog = true },
+            onSharedTaste = { navController.navigate("blend") },
             shape = CircleShape,
             containerColor = MaterialTheme.colorScheme.onSurface,
             contentColor = MaterialTheme.colorScheme.surface,
@@ -463,12 +464,7 @@ fun LibraryHomeScreen(
                     .windowInsetsPadding(
                         LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
                     ).padding(16.dp),
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.add),
-                contentDescription = stringResource(R.string.create_playlist),
-            )
-        }
+        )
 
         RefreshIndicator(
             isRefreshing = isRefreshing,

@@ -41,7 +41,6 @@ import androidx.compose.material3.Surface
 import com.metrolist.music.ui.component.ThemedSwitch as Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -86,7 +85,6 @@ fun PlaylistEditorSheet(
     showCover: Boolean = true,
     showSync: Boolean = false,
     onSyncChangeRequest: ((Boolean, (Boolean) -> Unit) -> Unit)? = null,
-    onSharedTaste: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -306,19 +304,6 @@ fun PlaylistEditorSheet(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
-                }
-            }
-            if (onSharedTaste != null) {
-                TextButton(
-                    onClick = {
-                        onDismiss()
-                        onSharedTaste()
-                    },
-                    modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp),
-                ) {
-                    Icon(painterResource(R.drawable.group_outlined), contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.blend_create))
                 }
             }
         }

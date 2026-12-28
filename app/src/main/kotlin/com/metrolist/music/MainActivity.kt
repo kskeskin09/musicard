@@ -2043,7 +2043,7 @@ class MainActivity : FragmentActivity() {
 
         // Shared taste: the app's own link, or the web link shared into the app as text.
         uri.toString().takeIf(TasteCode::isLink)?.let(TasteCode::parse)?.let {
-            navController.navigate("blend?code=${TasteCode.encode(it)}")
+            navController.navigate("blend?code=${TasteCode.full(it)}")
             return
         }
         if (uri.isOpaque) return

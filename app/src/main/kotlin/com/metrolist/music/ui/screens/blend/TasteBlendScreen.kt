@@ -151,7 +151,7 @@ fun TasteBlendScreen(
                         .background(Color.White)
                         .padding(12.dp),
                 ) {
-                    QrCode(link, Modifier.fillMaxSize())
+                    QrCode(remember(state.profile) { TasteCode.qrTexts(state.profile) }, Modifier.fillMaxSize())
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(state.profile.name, color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
