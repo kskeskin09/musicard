@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
@@ -36,6 +37,7 @@ import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -159,8 +161,9 @@ private fun Modifier.avatarBeam(beam: Animatable<Float, *>) =
         val piece = Path()
         onDrawWithContent {
             drawContent()
+            // Like two coins: the lower one's rim ends where the upper one lies on it.
+            clipPath(right, ClipOp.Difference) { drawPath(left, Color.Black.copy(alpha = 0.55f), style = rim) }
             drawPath(right, Color.Black.copy(alpha = 0.55f), style = rim)
-            drawPath(left, Color.Black.copy(alpha = 0.55f), style = rim)
             val progress = beam.value
             if (progress <= 0f || progress >= 1f) return@onDrawWithContent
             val length = outline.length
