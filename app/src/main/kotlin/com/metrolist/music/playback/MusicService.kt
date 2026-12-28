@@ -203,6 +203,7 @@ import com.metrolist.music.models.PersistQueue
 import com.metrolist.music.models.toMediaMetadata
 import com.metrolist.music.playback.alarm.MusicAlarmScheduler
 import com.metrolist.music.playback.alarm.MusicAlarmStore
+import com.metrolist.music.playback.audio.AudioTrackLead
 import com.metrolist.music.playback.audio.SilenceDetectorAudioProcessor
 import com.metrolist.music.playback.dj.DjTransition
 import com.metrolist.music.playback.dj.SongBeatReader
@@ -5074,6 +5075,9 @@ class MusicService :
         karaokeProcessor: KaraokeAudioProcessor,
         useAudioTrackPlaybackParams: Boolean,
     ) = object : DefaultRenderersFactory(this) {
+        // With karaoke on, moving the vocal slider has to be heard at once.
+        private val audioTrackLead = AudioTrackLead { if (Karaoke.isOn.value) KARAOKE_LEAD_MS else NORMAL_LEAD_MS }
+
         /** Only used on the playback thread. */
         private val songsByOffset =
             object : LinkedHashMap<Long, String?>() {
@@ -5153,6 +5157,7 @@ class MusicService :
         ): AudioSink = object : ForwardingAudioSink(
             DefaultAudioSink
             .Builder(this@MusicService)
+            .setAudioTrackProvider(audioTrackLead)
             .setEnableFloatOutput(enableFloatOutput)
             .setEnableAudioTrackPlaybackParams(useAudioTrackPlaybackParams)
             .setAudioProcessorChain(
@@ -5193,6 +5198,7 @@ class MusicService :
                 encodedAccessUnitCount: Int,
             ): Boolean {
                 flushedSinceLastBuffer = false
+                audioTrackLead.update()
                 karaokeProcessor.onSongPosition(songsByOffset[streamOffsetUs], presentationTimeUs - streamOffsetUs)
                 return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
             }
@@ -6464,6 +6470,8 @@ class MusicService :
 
         /** A play counts (history, stats, YouTube history) after 15 seconds of listening. */
         const val HISTORY_THRESHOLD_MS = 15_000L
+        const val KARAOKE_LEAD_MS = 300
+        const val NORMAL_LEAD_MS = 1_000
         private const val AUDIO_OUTPUT_CHANNEL_ID = "audio_output_prompt"
         const val AUDIO_OUTPUT_NOTIFICATION_ID = 7342
         private const val AUDIO_OUTPUT_OPEN_CHECK_MS = 900L

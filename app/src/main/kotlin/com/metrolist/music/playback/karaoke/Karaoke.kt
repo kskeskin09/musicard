@@ -16,7 +16,20 @@ object Karaoke {
     data class Preparation(
         val songId: String,
         val progress: Float,
+        /** Why the song could not be prepared, if so. */
+        val problem: Problem? = null,
     )
+
+    enum class Problem {
+        /** The song could not be loaded or decoded. */
+        SONG,
+        TOO_LONG,
+        STORAGE,
+        MEMORY,
+
+        /** The model does not run on this phone. */
+        MODEL,
+    }
 
     private val _isOn = MutableStateFlow(false)
     val isOn: StateFlow<Boolean> = _isOn.asStateFlow()

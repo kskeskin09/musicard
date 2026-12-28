@@ -7,6 +7,7 @@ package com.metrolist.music.playback.karaoke
 
 import android.app.ActivityManager
 import android.content.Context
+import android.os.Process
 import android.os.SystemClock
 import androidx.core.content.edit
 import androidx.core.content.getSystemService
@@ -33,7 +34,17 @@ class KaraokePreparer(
     private val nextSong: suspend () -> String?,
 ) {
     // The graphics chip can only be used from the thread that set it up.
-    private val executor = Executors.newSingleThreadExecutor { Thread(it, "karaoke") }
+    private val executor =
+        Executors.newSingleThreadExecutor {
+            // Behind everything the user sees and hears. The model's own threads take this over.
+            Thread(
+                {
+                    Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 5 * Process.THREAD_PRIORITY_LESS_FAVORABLE)
+                    it.run()
+                },
+                "karaoke",
+            )
+        }
     private val dispatcher = executor.asCoroutineDispatcher()
     private val folder = File(context.cacheDir, "karaoke")
     private val order = ArrayDeque<String>()
@@ -46,12 +57,17 @@ class KaraokePreparer(
         model: KaraokeModel,
     ) =
         withContext(dispatcher) {
+            var problem: Karaoke.Problem? = null
             try {
-                if (!prepareWithRetries(songId, model, isPlaying = true)) return@withContext
+                problem = prepareWithRetries(songId, model, isPlaying = true)
+                if (problem != null) {
+                    Karaoke.preparation.value = Karaoke.Preparation(songId, 0f, problem)
+                    return@withContext
+                }
                 val next = nextSong() ?: return@withContext
                 if (next != songId) prepareWithRetries(next, model, isPlaying = false)
             } finally {
-                Karaoke.preparation.value = null
+                if (problem == null) Karaoke.preparation.value = null
             }
         }
 
@@ -64,32 +80,51 @@ class KaraokePreparer(
         executor.shutdown()
     }
 
+    /** Returns what went wrong, or null. */
     private suspend fun prepareWithRetries(
         songId: String,
         model: KaraokeModel,
         isPlaying: Boolean,
-    ): Boolean {
+    ): Karaoke.Problem? {
         if (isPlaying) Karaoke.preparation.value = Karaoke.Preparation(songId, 0f)
         repeat(ATTEMPTS) { attempt ->
             // The song may still be loading on a weak connection.
             if (attempt > 0) delay(RETRY_MS)
-            try {
-                val track = Karaoke.tracks[songId]?.takeIf { it.model == model } ?: decode(songId, model) ?: return true
-                remember(track)
+            val track =
+                try {
+                    Karaoke.tracks[songId]?.takeIf { it.model == model }
+                        ?: decode(songId, model, isPlaying)
+                        ?: return Karaoke.Problem.TOO_LONG
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: NoRoomException) {
+                    return e.problem
+                } catch (e: Exception) {
+                    Timber.tag(TAG).w(e, "Could not read $songId")
+                    return@repeat
+                }
+            remember(track)
+            return try {
                 if (!track.isComplete) separate(track, isPlaying)
-                return true
+                null
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: NoRoomException) {
+                e.problem
+            } catch (e: OutOfMemoryError) {
+                Karaoke.Problem.MEMORY
             } catch (e: Exception) {
                 Timber.tag(TAG).w(e, "Could not separate $songId")
+                Karaoke.Problem.MODEL
             }
         }
-        return false
+        return Karaoke.Problem.SONG
     }
 
     private suspend fun decode(
         songId: String,
         model: KaraokeModel,
+        isPlaying: Boolean,
     ): KaraokeTrack? {
         if (!isFolderClean) {
             // Left over from the last time the app ran.
@@ -97,12 +132,16 @@ class KaraokePreparer(
             isFolderClean = true
         }
         folder.mkdirs()
-        if (folder.usableSpace < MIN_FREE_BYTES) throw IOException("Not enough free space")
+        if (folder.usableSpace < MIN_FREE_BYTES) throw NoRoomException(Karaoke.Problem.STORAGE)
         val mix = File.createTempFile("mix", null, folder)
         val vocals = File.createTempFile("vocals", null, folder)
         try {
             val job = coroutineContext
-            val result = decoder.decode(songId, mix) { job.ensureActive() }
+            val result =
+                decoder.decode(songId, mix) {
+                    job.ensureActive()
+                    if (isPlaying) Karaoke.preparation.value = Karaoke.Preparation(songId, it * DECODING_SHARE)
+                }
             if (result != null) return KaraokeTrack(songId, result.sampleRate, result.frames, model, mix, vocals)
         } catch (e: Exception) {
             mix.delete()
@@ -145,7 +184,7 @@ class KaraokePreparer(
         }
         val memory = ActivityManager.MemoryInfo()
         context.getSystemService<ActivityManager>()?.getMemoryInfo(memory)
-        if (memory.availMem < track.model.freeMemory) throw IOException("Not enough free memory")
+        if (memory.availMem < track.model.freeMemory) throw NoRoomException(Karaoke.Problem.MEMORY)
         separateWith(LiteRtVocalModel(track.model.file(context), track.model.shape, onGpu = false), track, isPlaying) {}
     }
 
@@ -161,8 +200,9 @@ class KaraokePreparer(
         while (true) {
             coroutineContext.ensureActive()
             if (isPlaying) {
+                val separated = track.readyPieces.toFloat() / track.pieces
                 Karaoke.preparation.value =
-                    Karaoke.Preparation(track.songId, track.readyPieces.toFloat() / track.pieces)
+                    Karaoke.Preparation(track.songId, DECODING_SHARE + (1f - DECODING_SHARE) * separated)
             }
             // Skips what will have been played by the time it is done.
             val from = if (isPlaying) position() + pieceMs else 0
@@ -186,6 +226,10 @@ class KaraokePreparer(
             ?: (first - 1 downTo 0).firstOrNull { !track.isPieceReady(it) }
     }
 
+    private class NoRoomException(
+        val problem: Karaoke.Problem,
+    ) : IOException()
+
     private val gpuCrashes
         get() = preferences.getInt(GPU_CRASHES, 0)
 
@@ -196,6 +240,9 @@ class KaraokePreparer(
         const val KEPT_SONGS = 3
         const val ATTEMPTS = 3
         const val RETRY_MS = 15_000L
+
+        /** How much of the shown progress is for reading the song, before it is separated. */
+        const val DECODING_SHARE = 0.1f
         const val MIN_FREE_BYTES = 500_000_000L
     }
 }

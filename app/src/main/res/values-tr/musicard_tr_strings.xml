@@ -180,6 +180,13 @@
     <string name="karaoke_method_failed">%1$s · indirilemedi, yeniden denemek için tekrar seç</string>
     <string name="karaoke_delete_models">Kullanılmayan karaoke modellerini sil</string>
     <string name="karaoke_delete_models_desc">%1$d MB yer açar</string>
+    <string name="karaoke_problem_song">Yapay zeka bu şarkıyı yükleyemedi. Basit yöntem kullanılıyor.</string>
+    <string name="karaoke_problem_too_long">Bu şarkı yapay zeka için çok uzun. Basit yöntem kullanılıyor.</string>
+    <string name="karaoke_problem_storage">Yapay zeka için yeterli boş depolama yok. Basit yöntem kullanılıyor.</string>
+    <string name="karaoke_problem_memory">Şu an yapay zeka için yeterli boş bellek yok. Basit yöntem kullanılıyor.</string>
+    <string name="karaoke_problem_model">Yapay zeka modeli bu telefonda çalışmadı. Basit yöntem kullanılıyor.</string>
+    <string name="karaoke_delete_models_confirm">Karaoke modelleri silinsin mi?</string>
+    <string name="karaoke_delete_models_confirm_desc">Kullanmadığın modeller silinir. Yeniden kullanmak istersen tekrar indirmen gerekir (%1$d MB).</string>
     <string name="tempo_shuffle">Tempoya göre karıştır</string>
     <string name="tempo_shuffle_on">Tempoya göre karıştırılıyor: temposu yakın şarkılar art arda çalar</string>
 </resources>

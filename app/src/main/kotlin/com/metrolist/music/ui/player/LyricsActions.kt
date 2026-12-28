@@ -213,7 +213,16 @@ private fun karaokeStatus(songId: String?): String? {
         else ->
             preparation
                 ?.takeIf { it.songId == songId && it.progress < 1f }
-                ?.let { stringResource(R.string.karaoke_preparing, (it.progress * 100).toInt()) }
+                ?.let {
+                    when (it.problem) {
+                        null -> stringResource(R.string.karaoke_preparing, (it.progress * 100).toInt())
+                        Karaoke.Problem.SONG -> stringResource(R.string.karaoke_problem_song)
+                        Karaoke.Problem.TOO_LONG -> stringResource(R.string.karaoke_problem_too_long)
+                        Karaoke.Problem.STORAGE -> stringResource(R.string.karaoke_problem_storage)
+                        Karaoke.Problem.MEMORY -> stringResource(R.string.karaoke_problem_memory)
+                        Karaoke.Problem.MODEL -> stringResource(R.string.karaoke_problem_model)
+                    }
+                }
     }
 }
 
