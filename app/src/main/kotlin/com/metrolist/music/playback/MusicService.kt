@@ -210,6 +210,7 @@ import com.metrolist.music.playback.audio.AudioTrackLead
 import com.metrolist.music.playback.audio.SilenceDetectorAudioProcessor
 import com.metrolist.music.playback.dj.ChangePlan
 import com.metrolist.music.playback.dj.DjTransition
+import com.metrolist.music.playback.dj.JoinedPiecesDataSource
 import com.metrolist.music.playback.dj.NextChange
 import com.metrolist.music.playback.dj.SongBeatReader
 import com.metrolist.music.playback.dj.SongTempos
@@ -378,6 +379,10 @@ class MusicService :
                         .setCache(playerCache)
                         .setCacheWriteDataSinkFactory(null),
                 ),
+            // Loaded parts aren't stored: while this writes, the player could not store the song.
+            createDataSourceFactory(VolumeNormalizationAudioProcessor(), stores = false) { null }.let { pieces ->
+                DataSource.Factory { JoinedPiecesDataSource(pieces.createDataSource()) }
+            },
             ExtractorsFactory { arrayOf(MatroskaExtractor(), FragmentedMp4Extractor(), Mp4Extractor()) },
             songTempos,
         )
@@ -397,6 +402,7 @@ class MusicService :
     private val pinnedNextIds = HashSet<String>()
 
     /** Off until the setting has been read, so nothing is loaded against it. */
+    @Volatile
     private var tempoOnMobileData = false
     private var tempoSongsAhead = TEMPO_SHUFFLE_AHEAD_DEFAULT
 
@@ -408,14 +414,22 @@ class MusicService :
             tempos = songTempos,
             loadStart = ::loadLightSongStart,
             songsAhead = { tempoSongsAhead },
-            mayFetch = {
-                isNetworkConnected.value && !stallTracker.isStallingRepeatedly() &&
-                    (tempoOnMobileData || !connectivityManager.isActiveNetworkMetered)
-            },
+            mayFetch = ::mayLoadForTempo,
             isPinned = { it in pinnedNextIds },
             isSuggestion = { cachedShufflePlaylistFirst && it in automixSongIds },
         )
     }
+
+    /**
+     * Asked from the playback thread. Tempo shuffle needs the end of the playing song and the start
+     * of the next one early, so both are loaded at once then, unless it must spare mobile data.
+     */
+    private fun mustLoadSparingly(): Boolean =
+        connectivityManager.isActiveNetworkMetered && !(_tempoShuffle.value && tempoOnMobileData)
+
+    private fun mayLoadForTempo(): Boolean =
+        isNetworkConnected.value && !stallTracker.isStallingRepeatedly() &&
+            (tempoOnMobileData || !connectivityManager.isActiveNetworkMetered)
 
     private val isTempoShuffling: Boolean
         get() = _tempoShuffle.value && player.shuffleModeEnabled && listenTogetherManager.roomState.value == null
@@ -1690,7 +1704,7 @@ class MusicService :
                     createMediaSourceFactory(normalizationProcessor) { createdPlayer },
                 )
                 .setRenderersFactory(createRenderersFactory(normalizationProcessor, eqProcessor, silenceProcessor, karaokeProcessor, useAudioTrackPlaybackParams))
-                .setLoadControl(MusicLoadControl(stallTracker) { connectivityManager.isActiveNetworkMetered })
+                .setLoadControl(MusicLoadControl(stallTracker, ::mustLoadSparingly))
                 .setHandleAudioBecomingNoisy(true)
                 .setWakeMode(C.WAKE_MODE_NETWORK)
                 .setAudioAttributes(
@@ -4390,7 +4404,7 @@ class MusicService :
             ).setTransferListener(listener),
         )
 
-    private fun createCacheDataSource(): CacheDataSource.Factory =
+    private fun createCacheDataSource(stores: Boolean = true): CacheDataSource.Factory =
         CacheDataSource
             .Factory()
             .setCache(downloadCache)
@@ -4398,9 +4412,9 @@ class MusicService :
                 CacheDataSource
                     .Factory()
                     .setCache(playerCache)
-                    .setCacheWriteDataSinkFactory(songCacheSinkFactory(playerCache))
+                    .setCacheWriteDataSinkFactory(if (stores) songCacheSinkFactory(playerCache) else null)
                     .setUpstreamDataSourceFactory(
-                        createHttpDataSourceFactory(streamTransferListener),
+                        createHttpDataSourceFactory(streamTransferListener.takeIf { stores }),
                     ),
             ).setCacheWriteDataSinkFactory(null)
             .setFlags(FLAG_IGNORE_CACHE_ON_ERROR)
@@ -4873,9 +4887,10 @@ class MusicService :
 
     private fun createDataSourceFactory(
         normalizationProcessor: VolumeNormalizationAudioProcessor,
+        stores: Boolean = true,
         playerProvider: () -> ExoPlayer?,
     ): DataSource.Factory {
-        return ResolvingDataSource.Factory(createCacheDataSource()) { dataSpec ->
+        return ResolvingDataSource.Factory(createCacheDataSource(stores)) { dataSpec ->
             val mediaId = dataSpec.key ?: error("No media id")
             val storedFormat = runBlocking(Dispatchers.IO) { database.format(mediaId).first() }
             applyAudioNormalizationBeforePlayback(
@@ -5085,7 +5100,7 @@ class MusicService :
         playerProvider: () -> ExoPlayer?,
     ) =
         DefaultMediaSourceFactory(
-            createDataSourceFactory(normalizationProcessor, playerProvider),
+            createDataSourceFactory(normalizationProcessor, playerProvider = playerProvider),
             ExtractorsFactory {
                 arrayOf(MatroskaExtractor(), FragmentedMp4Extractor(), Mp4Extractor())
             },
@@ -6112,6 +6127,8 @@ class MusicService :
         if (_nextChange.value == null) _nextChange.value = NextChange.Checking
         // Songs that are only skipped through aren't looked at.
         if (player.currentPosition < DJ_SKIP_THROUGH_MS) delay(DJ_SKIP_THROUGH_MS)
+        var tries = 0
+        val loads = HashMap<String, Int>()
         while (player.currentPosition < duration - DJ_GIVE_UP_MS) {
             val next = nextMediaItem()
             if (next == null || next.metadata?.isEpisode == true) {
@@ -6120,14 +6137,21 @@ class MusicService :
                 continue
             }
             val notBefore = player.currentPosition + DJ_MIN_PREPARE_MS
+            // The player usually stores both parts by itself. After a jump in the song, or while it
+            // loads only a few minutes ahead, it doesn't, and they are loaded just for this.
+            val isWaitOver = tries++ >= DJ_TRIES_BEFORE_LOADING || duration - player.currentPosition < DJ_LOAD_NOW_MS
+            val loadsSoFar = loads[next.mediaId] ?: 0
+            val mayLoad = isWaitOver && loadsSoFar < DJ_MAX_LOADS && mayLoadForTempo()
+            if (mayLoad) loads[next.mediaId] = loadsSoFar + 1
             val plan =
-                withContext(Dispatchers.Default) {
+                withContext(Dispatchers.IO) {
                     ChangePlan.of(
-                        ending = songBeatReader.ending(current.mediaId, duration) { isActive },
-                        beginning = songBeatReader.beginning(next.mediaId) { isActive },
+                        ending = songBeatReader.ending(current.mediaId, duration, mayLoad) { isActive },
+                        beginning = songBeatReader.beginning(next.mediaId, mayLoad) { isActive },
                         durationMs = duration.toDouble(),
                         blendMs = DJ_BLEND_MS,
                         notBeforeMs = notBefore.toDouble(),
+                        triedLoading = mayLoad || loadsSoFar > 0,
                     )
                 }
             val isStillNext = { nextMediaItem()?.mediaId == next.mediaId }
@@ -6553,6 +6577,9 @@ class MusicService :
         private const val DJ_PREPARE_LEAD_MS = 8_000L
         private const val DJ_MIN_PREPARE_MS = 3_000L
         private const val DJ_RETRY_MS = 5_000L
+        private const val DJ_TRIES_BEFORE_LOADING = 2
+        private const val DJ_LOAD_NOW_MS = 60_000L
+        private const val DJ_MAX_LOADS = 3
         private const val DJ_TICK_MS = 40L
         private const val DJ_SETTLE_TICKS = 10
         private const val DJ_ERROR_SAMPLES = 9

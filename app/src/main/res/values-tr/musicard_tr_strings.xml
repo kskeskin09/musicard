@@ -202,6 +202,8 @@
     <string name="no_blend_no_beat_at_start">girişte düzenli ritim yok</string>
     <string name="no_blend_no_room">sonda yer kalmadı</string>
     <string name="no_blend_not_loaded">şarkı zamanında yüklenmedi</string>
+    <string name="no_blend_end_not_loaded">bu şarkının sonu yüklenemedi</string>
+    <string name="no_blend_start_not_loaded">sıradaki şarkı yüklenemedi</string>
     <string name="no_blend_unreadable">şarkı okunamadı (%1$s)</string>
     <string name="no_blend_not_ready">sıradaki şarkı yetişmedi</string>
     <string name="no_blend_interrupted">oynatma ya da sıra değişti</string>

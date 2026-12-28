@@ -14,6 +14,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.ByteArrayDataSource
 import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.MediaExtractorCompat
 import androidx.media3.extractor.ExtractorsFactory
 import timber.log.Timber
@@ -22,14 +23,15 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * Finds the beats at the start and the end of songs. It never uses the network itself: it reads
- * what the player has already stored, or bytes handed to it.
+ * Finds the beats at the start and the end of songs.
  *
  * @param storedSongs opens a stored song by its media id and fails on parts that are missing
+ * @param songs the same, but loads the missing parts. Only used where the caller allows it
  */
 @OptIn(UnstableApi::class)
 class SongBeatReader(
     private val storedSongs: DataSource.Factory,
+    private val songs: DataSource.Factory,
     private val extractors: ExtractorsFactory,
     private val tempos: SongTempos,
 ) {
@@ -45,25 +47,30 @@ class SongBeatReader(
     private val beginnings = LruCache<String, Reading>(REMEMBERED_SONGS)
     private val endings = LruCache<String, Reading>(REMEMBERED_SONGS)
 
-    /** Null when not enough of the song is stored yet. Blocking; call it off the main thread. */
+    /**
+     * Null when not enough of the song is stored yet, or with [mayLoad] when it could not be
+     * loaded. Blocking; call it off the main thread.
+     */
     @Synchronized
     fun beginning(
         mediaId: String,
+        mayLoad: Boolean = false,
         isActive: () -> Boolean,
-    ): Reading? = beginnings[mediaId] ?: read(mediaId, 0, PIECE_MS, isActive)?.also {
+    ): Reading? = beginnings[mediaId] ?: read(mediaId, 0, PIECE_MS, mayLoad, isActive)?.also {
             beginnings.put(mediaId, it)
             if (it.error == null) tempos.put(mediaId, SongTempos.Part.BEGINNING, it.grid?.bpm)
         }
 
-    /** Null when the end of the song is not stored yet. Blocking; call it off the main thread. */
+    /** The same for the end of the song. */
     @Synchronized
     fun ending(
         mediaId: String,
         durationMs: Long,
+        mayLoad: Boolean = false,
         isActive: () -> Boolean,
     ): Reading? =
         endings[mediaId]
-            ?: read(mediaId, (durationMs - PIECE_MS).coerceAtLeast(0), durationMs, isActive)
+            ?: read(mediaId, (durationMs - PIECE_MS).coerceAtLeast(0), durationMs, mayLoad, isActive)
                 ?.also {
                     endings.put(mediaId, it)
                     if (it.error == null) tempos.put(mediaId, SongTempos.Part.ENDING, it.grid?.bpm)
@@ -86,17 +93,18 @@ class SongBeatReader(
         mediaId: String,
         fromMs: Long,
         toMs: Long,
+        mayLoad: Boolean,
         isActive: () -> Boolean,
     ): Reading? =
         try {
-            decode(mediaId, storedSongs, fromMs, toMs, isActive)
+            decode(mediaId, if (mayLoad) songs else storedSongs, fromMs, toMs, isActive)
         } catch (e: IOException) {
-            // A part that isn't stored yet.
+            // A part that isn't stored yet, or a failed connection.
             Timber.tag(TAG).d(e, "Could not read the beats of $mediaId")
             null
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Could not decode $mediaId")
-            Reading(grid = null, error = e.javaClass.simpleName)
+            if (isActive()) Reading(grid = null, error = e.javaClass.simpleName) else null
         }
 
     private fun decode(
@@ -106,10 +114,12 @@ class SongBeatReader(
         toMs: Long,
         isActive: () -> Boolean,
     ): Reading? {
-        val extractor = MediaExtractorCompat(extractors, source)
+        // Songs are stored under their media id. Without this key the extractor looks for them by
+        // address, and after a jump that is the server YouTube redirected to, so nothing is found.
+        val song = ResolvingDataSource.Factory(source) { it.buildUpon().setKey(mediaId).build() }
+        val extractor = MediaExtractorCompat(extractors, song)
         var codec: MediaCodec? = null
         try {
-            // The stored data is looked up by this uri, which is the media id.
             extractor.setDataSource(Uri.parse(mediaId), 0)
             val track =
                 (0 until extractor.trackCount).firstOrNull {
@@ -122,7 +132,9 @@ class SongBeatReader(
             codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
             codec.configure(format, null, null, 0)
             codec.start()
-            return analyze(extractor, codec, toMs, isActive)
+            // A short song ends before the wanted piece does.
+            val songEndMs = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) / 1000 else toMs
+            return analyze(extractor, codec, if (songEndMs > 0) minOf(toMs, songEndMs) else toMs, isActive)
         } finally {
             codec?.release()
             extractor.release()
@@ -143,9 +155,11 @@ class SongBeatReader(
         var waits = 0
         while (true) {
             if (!isActive()) return null
+            var fed = false
             if (!inputDone) {
                 val index = codec.dequeueInputBuffer(CODEC_TIMEOUT_US)
                 if (index >= 0) {
+                    fed = true
                     val size = extractor.readSampleData(codec.getInputBuffer(index)!!, 0)
                     if (size < 0 || extractor.sampleTime > toMs * 1000) {
                         codec.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
@@ -159,7 +173,11 @@ class SongBeatReader(
 
             val index = codec.dequeueOutputBuffer(info, CODEC_TIMEOUT_US)
             if (index < 0) {
-                if (inputDone && index == MediaCodec.INFO_TRY_AGAIN_LATER && ++waits > MAX_WAITS) return null
+                if (fed || index != MediaCodec.INFO_TRY_AGAIN_LATER) {
+                    waits = 0
+                } else if (++waits > MAX_WAITS) {
+                    return Reading(grid = null, error = "decoder stopped")
+                }
                 continue
             }
             waits = 0

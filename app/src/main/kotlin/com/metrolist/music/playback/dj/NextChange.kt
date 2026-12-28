@@ -38,6 +38,12 @@ sealed interface NextChange {
         /** The songs weren't loaded far enough before the change. */
         data object NotLoaded : Reason
 
+        /** The end of the playing song isn't stored and could not be loaded for measuring. */
+        data object EndNotLoaded : Reason
+
+        /** The same for the start of the next song. */
+        data object StartNotLoaded : Reason
+
         data class Unreadable(
             val error: String,
         ) : Reason
@@ -60,6 +66,7 @@ class ChangePlan(
          * @param ending what was found at the end of the playing song; null when it can't be read yet
          * @param beginning the same for the start of the next song
          * @param notBeforeMs earliest moment in the playing song that can still be reached
+         * @param triedLoading whether missing parts were loaded, so waiting for them has no use
          */
         fun of(
             ending: SongBeatReader.Reading?,
@@ -67,8 +74,12 @@ class ChangePlan(
             durationMs: Double,
             blendMs: Double,
             notBeforeMs: Double,
+            triedLoading: Boolean = false,
         ): ChangePlan {
-            if (ending == null || beginning == null) return ChangePlan(NextChange.Checking)
+            if (ending == null || beginning == null) {
+                if (!triedLoading) return ChangePlan(NextChange.Checking)
+                return normal(if (ending == null) NextChange.Reason.EndNotLoaded else NextChange.Reason.StartNotLoaded)
+            }
             ending.error?.let { return normal(NextChange.Reason.Unreadable(it)) }
             beginning.error?.let { return normal(NextChange.Reason.Unreadable(it)) }
             val outGrid = ending.grid ?: return normal(NextChange.Reason.NoBeatAtEnd)

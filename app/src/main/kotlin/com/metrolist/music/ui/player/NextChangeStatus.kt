@@ -67,6 +67,8 @@ private fun NextChange.Reason.text(): String =
         is NextChange.Reason.NoBeatAtStart -> stringResource(R.string.no_blend_no_beat_at_start)
         is NextChange.Reason.NoRoom -> stringResource(R.string.no_blend_no_room)
         is NextChange.Reason.NotLoaded -> stringResource(R.string.no_blend_not_loaded)
+        is NextChange.Reason.EndNotLoaded -> stringResource(R.string.no_blend_end_not_loaded)
+        is NextChange.Reason.StartNotLoaded -> stringResource(R.string.no_blend_start_not_loaded)
         is NextChange.Reason.Unreadable -> stringResource(R.string.no_blend_unreadable, error)
         is NextChange.Reason.NotReady -> stringResource(R.string.no_blend_not_ready)
         is NextChange.Reason.Interrupted -> stringResource(R.string.no_blend_interrupted)
