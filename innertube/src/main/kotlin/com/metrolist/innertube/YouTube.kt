@@ -65,6 +65,7 @@ import com.metrolist.innertube.pages.PlaylistPage
 import com.metrolist.innertube.pages.UnavailableSong
 import com.metrolist.innertube.pages.PodcastPage
 import com.metrolist.innertube.pages.RelatedPage
+import com.metrolist.innertube.pages.ChannelSearchPage
 import com.metrolist.innertube.pages.SearchPage
 import com.metrolist.innertube.pages.lyricsEndpoint
 import com.metrolist.innertube.pages.relatedEndpoint
@@ -381,6 +382,18 @@ object YouTube {
                 items = searchItems.distinctBy { it.id },
                 continuation = searchContinuation,
             )
+        }
+
+    /**
+     * Ordinary YouTube channels for [query]. They come from YouTube itself: YouTube Music's "Profiles"
+     * search leaves out big channels (e.g. MKBHD) and lists viewers with a similar name instead.
+     */
+    suspend fun searchChannels(query: String): Result<List<ArtistItem>> =
+        runCatching {
+            val text = innerTube.search(WEB, query, ChannelSearchPage.PARAMS).bodyAsText()
+            ChannelSearchPage.parse(Json.parseToJsonElement(text))
+        }.onFailure {
+            if (it is CancellationException) throw it
         }
 
     suspend fun searchContinuation(
