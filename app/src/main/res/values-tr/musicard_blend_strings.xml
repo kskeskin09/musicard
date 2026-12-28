@@ -9,14 +9,14 @@
     <string name="blend_send_link">Bağlantımı gönder</string>
     <string name="blend_paste_link">Bağlantıyı yapıştır</string>
     <string name="blend_share_text">Musicard\'da müzik zevkimiz ne kadar uyuyor, bakalım:</string>
-    <string name="blend_privacy">Kodda adın, profil fotoğrafın ve en çok dinlediklerinin özeti var: şarkılar, sanatçılar, türler ve günün saatleri. Musicard bunu hiçbir yere yüklemez, yalnızca kodu gösterdiğin veya gönderdiğin kişi görür.</string>
+    <string name="blend_privacy">Kodda kullanıcı adın, profil fotoğrafın ve en çok dinlediklerinin özeti var: şarkılar, sanatçılar, türler ve günün saatleri. Musicard bunu hiçbir yere yüklemez, yalnızca kodu gösterdiğin veya gönderdiğin kişi görür.</string>
     <string name="blend_no_history">Önce birkaç şarkı dinle. Kodun, dinlediklerinden oluşur.</string>
     <string name="blend_error_code">Bu bir ortak zevk kodu değil. Arkadaşından yeni bir kod iste.</string>
     <string name="blend_error_own">Bu senin kendi kodun. Arkadaşınınkini okut.</string>
     <string name="blend_error_offline">Arkadaşının şarkıları yüklenemedi. İnternetini kontrol edip tekrar dene.</string>
     <string name="blend_received">%1$s müzik zevkini seninle paylaştı</string>
     <string name="blend_make">Ortak listemizi yap</string>
-    <string name="blend_name_title">Arkadaşın adını nasıl görsün?</string>
+    <string name="blend_name_title">Arkadaşının göreceği bir kullanıcı adı gir</string>
     <string name="blend_name_save">Devam et</string>
     <string name="blend_percent">%%%1$d</string>
     <string name="blend_match_label">Zevk uyumunuz</string>

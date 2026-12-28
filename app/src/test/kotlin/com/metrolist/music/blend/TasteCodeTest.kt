@@ -42,7 +42,7 @@ class TasteCodeTest {
 
     @Test
     fun `picture links travel inside the code`() {
-        val full = profile(1, genres = List(6) { TasteGenre(TasteCode.genreKey("Genre $it"), 16) })
+        val full = profile(1, genres = List(6) { TasteGenre(TasteCode.genreKey("Genre $it"), 16) }).copy(name = "k".repeat(40))
         val id = "ACg8ocK" + "x_Yz-9".repeat(9)
         val google = full.copy(avatar = TasteAvatar(url = "https://lh3.googleusercontent.com/a/$id=s96-c"))
         assertEquals("https://lh3.googleusercontent.com/a/$id=s176-c", TasteCode.parse(TasteCode.link(google))!!.avatar!!.url)
@@ -94,7 +94,7 @@ class TasteCodeTest {
     @Test
     fun `long names are cut between letters`() {
         val name = TasteCode.parse(TasteCode.encode(profile(1).copy(name = "Ş".repeat(40))))!!.name
-        assertEquals("Ş".repeat(12), name)
+        assertEquals("Ş".repeat(20), name)
     }
 
     @Test

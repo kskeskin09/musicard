@@ -348,7 +348,14 @@ private fun Legend(blend: TasteBlend) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.reveal()) {
         listOf(blend.myName to Color.White, blend.friendName to FriendColor).forEach { (name, color) ->
             Box(Modifier.size(11.dp).clip(CircleShape).background(color))
-            Text(name, color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(start = 6.dp, end = 16.dp))
+            Text(
+                name,
+                color = Color.White,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false).padding(start = 6.dp, end = 16.dp),
+            )
         }
     }
 }

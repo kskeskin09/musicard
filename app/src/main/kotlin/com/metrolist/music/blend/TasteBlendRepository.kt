@@ -82,13 +82,17 @@ constructor(
         val songsByKey = songs.associateBy { it.key }
     }
 
-    /** The first name shown to the friend; blank when none is set yet. */
+    /** The username shown to the friend: the YouTube account's while signed in, otherwise the one
+     * typed in the profile. Blank when there is none yet. */
     suspend fun myName(): String {
         val prefs = context.dataStore.data.first()
         val signedIn = "SAPISID" in parseCookieString(prefs[InnerTubeCookieKey].orEmpty())
-        val account = prefs[AccountNameKey].orEmpty()
-        val own = prefs[ListenTogetherUsernameKey].orEmpty()
-        return (if (signedIn) account.ifBlank { own } else own.ifBlank { account }).trim().substringBefore(' ')
+        val typed = prefs[ListenTogetherUsernameKey].orEmpty()
+        if (!signedIn) return typed.trim()
+        val account =
+            prefs[AccountNameKey]?.ifBlank { null }
+                ?: withTimeoutOrNull(ACCOUNT_TIMEOUT_MS) { YouTube.accountInfo().getOrNull()?.name }
+        return account.orEmpty().ifBlank { typed }.trim()
     }
 
     /** My code, or null without enough history or a name. It stays the same for the whole day, so
@@ -103,7 +107,7 @@ constructor(
                 ?.takeIf { prefs[CODE_DAY_KEY] == today }
                 ?.let(TasteCode::decode)
                 // A code made before the genres were looked up is worth making again.
-                ?.takeIf { it.name == name && it.genres.isNotEmpty() }
+                ?.takeIf { it.name == TasteCode.shortName(name) && it.genres.isNotEmpty() }
                 ?.let { return@withContext it }
 
             val own = loadOwnTaste() ?: return@withContext null
@@ -130,7 +134,7 @@ constructor(
         }
 
     /** My profile picture as a friend gets it, or null when there is none or it can't be loaded. */
-    suspend fun myAvatar(): TasteAvatar? = withTimeoutOrNull(AVATAR_TIMEOUT_MS) { TasteAvatar.mine(context) }
+    suspend fun myAvatar(): TasteAvatar? = withTimeoutOrNull(ACCOUNT_TIMEOUT_MS) { TasteAvatar.mine(context) }
 
     /** Reads a friend's code and makes the shared playlist, or refreshes the one with that friend. */
     suspend fun blend(text: String): Result =
@@ -360,7 +364,7 @@ constructor(
     private fun LocalDateTime.toEpochMillis() = toInstant(ZoneOffset.UTC).toEpochMilli()
 
     private companion object {
-        const val AVATAR_TIMEOUT_MS = 3_000L
+        const val ACCOUNT_TIMEOUT_MS = 3_000L
         const val PERIOD_DAYS = 180L
         const val ENOUGH_SONGS = 20
         const val MIN_SONGS = 5
