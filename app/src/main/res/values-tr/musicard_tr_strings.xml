@@ -178,6 +178,11 @@
     <string name="karaoke_method_unsupported">Bu telefonun belleği bu model için yeterli değil.</string>
     <string name="karaoke_method_downloading">%1$s · iniyor %%%2$d</string>
     <string name="karaoke_method_failed">%1$s · indirilemedi, yeniden denemek için tekrar seç</string>
+    <string name="karaoke_ahead">Vokalleri önceden ayır</string>
+    <string name="karaoke_ahead_desc">Yapay zeka, karaoke kapalıyken bile çalan ve sıradaki şarkıları hazırlar, böylece karaoke hemen hazır olur. Pili hızlı tüketebilir, ekstra internet de kullanır. Pil optimizasyonu devredeyken durur</string>
+    <string name="karaoke_ahead_needs_ai">Yalnızca yapay zeka modelleri için. Yapay zekasız yöntemde hazırlık gerekmez</string>
+    <string name="karaoke_ahead_count">Önceden hazırlanacak şarkı: %1$d</string>
+    <string name="karaoke_ahead_count_desc">Sıradaki kaç şarkının vokali önceden ayrılsın. Her biri geçici olarak yaklaşık 75 MB yer kaplar</string>
     <string name="karaoke_delete_models">Kullanılmayan karaoke modellerini sil</string>
     <string name="karaoke_delete_models_desc">%1$d MB yer açar</string>
     <string name="karaoke_problem_song">Yapay zeka bu şarkıyı yükleyemedi. Basit yöntem kullanılıyor.</string>

@@ -6,7 +6,11 @@
 package com.metrolist.music.ui.screens.settings
 
 import com.metrolist.music.playback.karaoke.KaraokeModel
+import com.metrolist.music.constants.DEFAULT_KARAOKE_AHEAD_COUNT
+import com.metrolist.music.constants.KaraokeAheadCountKey
+import com.metrolist.music.constants.KaraokeAheadKey
 import com.metrolist.music.constants.KaraokeMethodKey
+import com.metrolist.music.constants.MAX_KARAOKE_AHEAD_COUNT
 import com.metrolist.music.constants.KaraokeMethod
 import com.metrolist.music.ui.component.StyledSlider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -348,6 +352,12 @@ fun ContentSettings(
         mutableStateOf(false)
     }
     val (karaokeMethod, onKaraokeMethodChange) = rememberEnumPreference(KaraokeMethodKey, KaraokeMethod.SIMPLE)
+    val (karaokeAhead, onKaraokeAheadChange) = rememberPreference(KaraokeAheadKey, defaultValue = false)
+    val (karaokeAheadCount, onKaraokeAheadCountChange) =
+        rememberPreference(KaraokeAheadCountKey, defaultValue = DEFAULT_KARAOKE_AHEAD_COUNT)
+    var karaokeAheadSliderValue by remember(karaokeAheadCount) { mutableFloatStateOf(karaokeAheadCount.toFloat()) }
+    // Without AI the voice is taken out while the song plays, so there is nothing to prepare.
+    val karaokeAheadPossible = karaokeMethod.model != null
     LaunchedEffect(Unit) { KaraokeModel.entries.forEach { it.check(context) } }
     val unusedKaraokeModels =
         KaraokeModel.entries.filter {
@@ -885,10 +895,77 @@ fun ContentSettings(
                     onClick = { onPrefetchNextLyricsChange(!prefetchNextLyrics) }
                 ),
                 Material3SettingsItem(
+                    icon = painterResource(R.drawable.skip_next),
+                    title = {
+                        Text(stringResource(R.string.prefetch_next_lyrics_count, prefetchSliderValue.roundToInt()))
+                    },
+                    description = {
+                        Column {
+                            Text(stringResource(R.string.prefetch_next_lyrics_count_desc))
+                            StyledSlider(
+                                value = prefetchSliderValue,
+                                onValueChange = { prefetchSliderValue = it },
+                                onValueChangeFinished = {
+                                    onPrefetchNextLyricsCountChange(prefetchSliderValue.roundToInt())
+                                },
+                                valueRange = 1f..com.metrolist.music.constants.MAX_PREFETCH_NEXT_LYRICS_COUNT.toFloat(),
+                                steps = com.metrolist.music.constants.MAX_PREFETCH_NEXT_LYRICS_COUNT - 2,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    },
+                    visible = prefetchNextLyrics,
+                ),
+                Material3SettingsItem(
                     icon = painterResource(R.drawable.player_vocal),
                     title = { Text(stringResource(R.string.karaoke_method)) },
                     description = { Text(karaokeMethodStatus(karaokeMethod)) },
                     onClick = { showKaraokeMethodDialog = true }
+                ),
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.fast_forward),
+                    title = { Text(stringResource(R.string.karaoke_ahead)) },
+                    description = {
+                        Text(stringResource(if (karaokeAheadPossible) R.string.karaoke_ahead_desc else R.string.karaoke_ahead_needs_ai))
+                    },
+                    trailingContent = {
+                        Switch(
+                            checked = karaokeAhead && karaokeAheadPossible,
+                            onCheckedChange = onKaraokeAheadChange,
+                            enabled = karaokeAheadPossible,
+                            thumbContent = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (karaokeAhead && karaokeAheadPossible) R.drawable.check else R.drawable.close
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                                )
+                            }
+                        )
+                    },
+                    enabled = karaokeAheadPossible,
+                    onClick = { onKaraokeAheadChange(!karaokeAhead) }
+                ),
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.skip_next),
+                    title = { Text(stringResource(R.string.karaoke_ahead_count, karaokeAheadSliderValue.roundToInt())) },
+                    description = {
+                        Column {
+                            Text(stringResource(R.string.karaoke_ahead_count_desc))
+                            StyledSlider(
+                                value = karaokeAheadSliderValue,
+                                onValueChange = { karaokeAheadSliderValue = it },
+                                onValueChangeFinished = {
+                                    onKaraokeAheadCountChange(karaokeAheadSliderValue.roundToInt())
+                                },
+                                valueRange = 1f..MAX_KARAOKE_AHEAD_COUNT.toFloat(),
+                                steps = MAX_KARAOKE_AHEAD_COUNT - 2,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    },
+                    visible = karaokeAhead && karaokeAheadPossible,
                 ),
             ) + if (unusedKaraokeModels.isNotEmpty()) {
                 listOf(
@@ -899,32 +976,6 @@ fun ContentSettings(
                             Text(stringResource(R.string.karaoke_delete_models_desc, unusedKaraokeModels.sumOf { it.sizeMb }))
                         },
                         onClick = { showDeleteKaraokeModelsDialog = true }
-                    )
-                )
-            } else {
-                emptyList()
-            } + if (prefetchNextLyrics) {
-                listOf(
-                    Material3SettingsItem(
-                        icon = painterResource(R.drawable.skip_next),
-                        title = {
-                            Text(stringResource(R.string.prefetch_next_lyrics_count, prefetchSliderValue.roundToInt()))
-                        },
-                        description = {
-                            Column {
-                                Text(stringResource(R.string.prefetch_next_lyrics_count_desc))
-                                StyledSlider(
-                                    value = prefetchSliderValue,
-                                    onValueChange = { prefetchSliderValue = it },
-                                    onValueChangeFinished = {
-                                        onPrefetchNextLyricsCountChange(prefetchSliderValue.roundToInt())
-                                    },
-                                    valueRange = 1f..com.metrolist.music.constants.MAX_PREFETCH_NEXT_LYRICS_COUNT.toFloat(),
-                                    steps = com.metrolist.music.constants.MAX_PREFETCH_NEXT_LYRICS_COUNT - 2,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
-                        },
                     )
                 )
             } else {
