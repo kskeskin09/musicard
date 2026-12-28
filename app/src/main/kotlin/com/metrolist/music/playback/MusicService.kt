@@ -168,6 +168,7 @@ import com.metrolist.music.constants.ScrobbleMinSongDurationKey
 import com.metrolist.music.constants.ShowLyricsKey
 import com.metrolist.music.constants.ShuffleModeKey
 import com.metrolist.music.constants.TempoShuffleKey
+import com.metrolist.music.constants.TempoShuffleMobileDataKey
 import com.metrolist.music.constants.ShufflePlaylistFirstKey
 import com.metrolist.music.constants.SimilarContent
 import com.metrolist.music.constants.SkipSilenceInstantKey
@@ -393,6 +394,9 @@ class MusicService :
     /** Songs added with "Play next" that haven't played yet; tempo shuffle leaves them in place. */
     private val pinnedNextIds = HashSet<String>()
 
+    /** Off until the setting has been read, so nothing is loaded against it. */
+    private var tempoOnMobileData = false
+
     private val tempoShuffler by lazy {
         TempoShuffler(
             scope = scope,
@@ -401,7 +405,8 @@ class MusicService :
             tempos = songTempos,
             loadStart = ::loadLightSongStart,
             mayFetch = {
-                isNetworkConnected.value && !connectivityManager.isActiveNetworkMetered && !stallTracker.isStallingRepeatedly()
+                isNetworkConnected.value && !stallTracker.isStallingRepeatedly() &&
+                    (tempoOnMobileData || !connectivityManager.isActiveNetworkMetered)
             },
             isPinned = { it in pinnedNextIds },
             isSuggestion = { cachedShufflePlaylistFirst && it in automixSongIds },
@@ -1240,6 +1245,14 @@ class MusicService :
             }
 
         observeKaraoke()
+
+        dataStore.data
+            .map { it[TempoShuffleMobileDataKey] ?: true }
+            .distinctUntilChanged()
+            .collectLatest(scope) { allowed ->
+                tempoOnMobileData = allowed
+                if (isTempoShuffling) tempoShuffler.refresh()
+            }
 
         dataStore.data
             .map { it[PauseListenHistoryKey] ?: false }

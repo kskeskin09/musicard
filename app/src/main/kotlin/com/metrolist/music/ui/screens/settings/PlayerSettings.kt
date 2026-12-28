@@ -63,6 +63,7 @@ import com.metrolist.music.constants.ShufflePlaylistFirstKey
 import com.metrolist.music.constants.SimilarContent
 import com.metrolist.music.constants.SkipSilenceInstantKey
 import com.metrolist.music.constants.SkipSilenceKey
+import com.metrolist.music.constants.TempoShuffleMobileDataKey
 import com.metrolist.music.constants.StopMusicOnTaskClearKey
 import com.metrolist.music.constants.VarispeedKey
 import com.metrolist.music.ui.component.DefaultDialog
@@ -109,6 +110,10 @@ fun PlayerSettings(
     )
     val (persistentQueue, onPersistentQueueChange) = rememberPreference(
         PersistentQueueKey,
+        defaultValue = true
+    )
+    val (tempoMobileData, onTempoMobileDataChange) = rememberPreference(
+        TempoShuffleMobileDataKey,
         defaultValue = true
     )
     val (skipSilence, onSkipSilenceChange) = rememberPreference(
@@ -353,6 +358,27 @@ fun PlayerSettings(
                         onClick = { onCrossfadeGaplessChange(!crossfadeGapless) }
                     ))
                 }
+                add(Material3SettingsItem(
+                    icon = painterResource(R.drawable.player_shuffle_tempo),
+                    title = { Text(stringResource(R.string.tempo_mobile_data)) },
+                    description = { Text(stringResource(R.string.tempo_mobile_data_desc)) },
+                    trailingContent = {
+                        Switch(
+                            checked = tempoMobileData,
+                            onCheckedChange = onTempoMobileDataChange,
+                            thumbContent = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (tempoMobileData) R.drawable.check else R.drawable.close
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                                )
+                            }
+                        )
+                    },
+                    onClick = { onTempoMobileDataChange(!tempoMobileData) }
+                ))
                 add(Material3SettingsItem(
                     icon = painterResource(R.drawable.fast_forward),
                     title = { Text(stringResource(R.string.skip_silence)) },
