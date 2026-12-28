@@ -5,6 +5,7 @@
 
 package com.metrolist.music.ui.screens.blend
 
+import com.metrolist.music.genre.localizedGenre
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -307,7 +308,7 @@ private fun GenresPage(blend: TasteBlend) {
     Spacer(Modifier.height(14.dp))
     blend.genres.forEach { genre ->
         Column(Modifier.reveal().fillMaxWidth().padding(vertical = 8.dp)) {
-            Text(genre.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            Text(localizedGenre(genre.name), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
             Bar(genre.mine, max, Color.White)
             Bar(genre.friend, max, FriendColor)
         }
@@ -482,7 +483,7 @@ private fun SummaryContent(blend: TasteBlend) {
     }
     blend.genres.firstOrNull()?.let {
         Spacer(Modifier.height(8.dp))
-        Panel { Body(stringResource(R.string.blend_summary_genre, it.name)) }
+        Panel { Body(stringResource(R.string.blend_summary_genre, localizedGenre(it.name))) }
     }
     blend.sharedDayPart?.let {
         Spacer(Modifier.height(8.dp))

@@ -5,6 +5,7 @@
 
 package com.metrolist.music.ui.screens.wrapped
 
+import com.metrolist.music.genre.localizedGenre
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -445,14 +446,14 @@ private fun GenresPage(stats: WrapStats) {
     Label(stringResource(R.string.wrap_genres_label))
     Spacer(Modifier.height(6.dp))
     Body(stringResource(R.string.wrap_genres_title))
-    Title(stats.genres.first().name, 38)
+    Title(localizedGenre(stats.genres.first().name), 38)
     Spacer(Modifier.height(14.dp))
     val max = stats.genres.first().percent.coerceAtLeast(1)
     stats.genres.forEachIndexed { i, genre ->
         Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(vertical = 8.dp)) {
             Text("${i + 1}", color = Color.White.copy(alpha = 0.7f), fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.width(26.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(genre.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text(localizedGenre(genre.name), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 5.dp)) {
                     Box(
                         modifier =
@@ -921,7 +922,7 @@ private fun ColumnScope.SummaryPage(
             stats.genres.firstOrNull()?.let { genre ->
                 Panel(Modifier.weight(1f)) {
                     Text(stringResource(R.string.wrap_summary_genre), color = Color.White.copy(alpha = 0.75f), fontSize = 11.sp)
-                    Text(genre.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(localizedGenre(genre.name), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -1093,7 +1094,7 @@ private fun StoryImage(stats: WrapStats) {
                 stats.genres.firstOrNull()?.let { genre ->
                     Panel(Modifier.weight(1f)) {
                         Text(stringResource(R.string.wrap_summary_genre), color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp)
-                        Text(genre.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(localizedGenre(genre.name), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

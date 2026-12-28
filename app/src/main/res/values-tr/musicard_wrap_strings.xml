@@ -107,4 +107,5 @@
     <string name="wrap_rule_steady">En uzun serin: %1$d gün</string>
     <string name="wrap_rule_genre_traveler">%1$d tür, hiçbiri %%30\'u geçmiyor</string>
     <string name="wrap_rule_music_lover">Bütün yıl müziği hiç bırakmadın.</string>
+    <string name="wrap_title">Wrap %1$d</string>
 </resources>
