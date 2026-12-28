@@ -3,6 +3,9 @@ package com.metrolist.music.playback
 import android.os.SystemClock
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSink
+import androidx.media3.datasource.cache.Cache
+import androidx.media3.datasource.cache.CacheDataSink
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.upstream.DefaultAllocator
@@ -165,6 +168,18 @@ internal class MusicLoadControl(
         const val METERED_CHECK_INTERVAL_MS = 5_000L
     }
 }
+
+/**
+ * Stores songs in small pieces. A piece can only be read once it is complete, and by default that
+ * is after 5 MB or when loading ends. The next song is loaded for [BufferAheadPolicy.NEXT_SONG_US]
+ * and then waits, so its start could not be read until it played, which tempo shuffle needs.
+ */
+@UnstableApi
+internal fun songCacheSinkFactory(cache: Cache): DataSink.Factory =
+    CacheDataSink
+        .Factory()
+        .setCache(cache)
+        .setFragmentSize(MusicService.CHUNK_LENGTH)
 
 /**
  * Keeps retrying a dropped connection while the audio already loaded plays on. A failed stream

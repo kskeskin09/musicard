@@ -181,5 +181,17 @@
     <string name="karaoke_delete_models">Kullanılmayan karaoke modellerini sil</string>
     <string name="karaoke_delete_models_desc">%1$d MB yer açar</string>
     <string name="tempo_shuffle">Tempoya göre karıştır</string>
-    <string name="tempo_shuffle_on">Tempoya göre karıştırılıyor: temposu yakın şarkılar art arda çalar</string>
+    <string name="tempo_shuffle_on">Tempo shuffle</string>
+    <string name="next_change_checking">Sıradaki geçiş: tempo ölçülüyor…</string>
+    <string name="next_change_blend">Sıradaki geçiş: tempoya göre, %1$s</string>
+    <string name="next_change_normal">Sıradaki geçiş: normal, %1$s</string>
+    <string name="last_change_normal">Son geçiş: normal, %1$s</string>
+    <string name="no_blend_tempos_apart">tempolar uzak (%1$d ve %2$d)</string>
+    <string name="no_blend_no_beat_at_end">bitişte düzenli ritim yok</string>
+    <string name="no_blend_no_beat_at_start">girişte düzenli ritim yok</string>
+    <string name="no_blend_no_room">sonda yer kalmadı</string>
+    <string name="no_blend_not_loaded">şarkı zamanında yüklenmedi</string>
+    <string name="no_blend_unreadable">şarkı okunamadı (%1$s)</string>
+    <string name="no_blend_not_ready">sıradaki şarkı yetişmedi</string>
+    <string name="no_blend_interrupted">oynatma ya da sıra değişti</string>
 </resources>

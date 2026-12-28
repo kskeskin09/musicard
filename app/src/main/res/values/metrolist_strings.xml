@@ -371,7 +371,19 @@
     <string name="crossfade_desc">Fades out the current song as the next one fades in</string>
     <string name="crossfade_duration">Crossfade duration</string>
     <string name="tempo_shuffle">Tempo shuffle</string>
-    <string name="tempo_shuffle_on">Tempo shuffle: songs with a similar tempo play one after another</string>
+    <string name="tempo_shuffle_on">Tempo shuffle</string>
+    <string name="next_change_checking">Next change: checking the tempo…</string>
+    <string name="next_change_blend">Next change: tempo blend at %1$s</string>
+    <string name="next_change_normal">Next change: normal, %1$s</string>
+    <string name="last_change_normal">Last change: normal, %1$s</string>
+    <string name="no_blend_tempos_apart">tempos too far apart (%1$d and %2$d)</string>
+    <string name="no_blend_no_beat_at_end">no steady beat at the end</string>
+    <string name="no_blend_no_beat_at_start">no steady beat at the start</string>
+    <string name="no_blend_no_room">no room left at the end</string>
+    <string name="no_blend_not_loaded">song not loaded in time</string>
+    <string name="no_blend_unreadable">song could not be read (%1$s)</string>
+    <string name="no_blend_not_ready">next song not ready in time</string>
+    <string name="no_blend_interrupted">playback or queue changed</string>
     <string name="crossfade_gapless">Disable for gapless albums</string>
     <string name="crossfade_gapless_desc">Skip crossfade for albums designed to play without gaps</string>
 

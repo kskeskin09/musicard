@@ -17,6 +17,7 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.MediaExtractorCompat
 import androidx.media3.extractor.ExtractorsFactory
 import timber.log.Timber
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -32,24 +33,30 @@ class SongBeatReader(
     private val extractors: ExtractorsFactory,
     private val tempos: SongTempos,
 ) {
-    /** What was found in a song that could be read; [grid] is null when it has no steady beat. */
+    /**
+     * What was found in a song; [grid] is null when it has no steady beat, or when the phone could
+     * not decode it, which [error] tells.
+     */
     class Reading(
         val grid: BeatGrid?,
+        val error: String? = null,
     )
 
     private val beginnings = LruCache<String, Reading>(REMEMBERED_SONGS)
     private val endings = LruCache<String, Reading>(REMEMBERED_SONGS)
 
     /** Null when not enough of the song is stored yet. Blocking; call it off the main thread. */
+    @Synchronized
     fun beginning(
         mediaId: String,
         isActive: () -> Boolean,
     ): Reading? = beginnings[mediaId] ?: read(mediaId, 0, PIECE_MS, isActive)?.also {
             beginnings.put(mediaId, it)
-            tempos.put(mediaId, SongTempos.Part.BEGINNING, it.grid?.bpm)
+            if (it.error == null) tempos.put(mediaId, SongTempos.Part.BEGINNING, it.grid?.bpm)
         }
 
     /** Null when the end of the song is not stored yet. Blocking; call it off the main thread. */
+    @Synchronized
     fun ending(
         mediaId: String,
         durationMs: Long,
@@ -59,7 +66,7 @@ class SongBeatReader(
             ?: read(mediaId, (durationMs - PIECE_MS).coerceAtLeast(0), durationMs, isActive)
                 ?.also {
                     endings.put(mediaId, it)
-                    tempos.put(mediaId, SongTempos.Part.ENDING, it.grid?.bpm)
+                    if (it.error == null) tempos.put(mediaId, SongTempos.Part.ENDING, it.grid?.bpm)
                 }
 
     /**
@@ -83,9 +90,13 @@ class SongBeatReader(
     ): Reading? =
         try {
             decode(mediaId, storedSongs, fromMs, toMs, isActive)
-        } catch (e: Exception) {
+        } catch (e: IOException) {
+            // A part that isn't stored yet.
             Timber.tag(TAG).d(e, "Could not read the beats of $mediaId")
             null
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Could not decode $mediaId")
+            Reading(grid = null, error = e.javaClass.simpleName)
         }
 
     private fun decode(
@@ -153,12 +164,12 @@ class SongBeatReader(
             }
             waits = 0
             if (info.size > 0) {
-                val format = codec.getOutputFormat(index)
+                val format = codec.outputFormat
                 val channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
                 val pcm16 =
                     !format.containsKey(MediaFormat.KEY_PCM_ENCODING) ||
                         format.getInteger(MediaFormat.KEY_PCM_ENCODING) == AudioFormat.ENCODING_PCM_16BIT
-                if (!pcm16) return null
+                if (!pcm16) return Reading(grid = null, error = "PCM")
                 val target =
                     analyzer ?: BeatAnalyzer(format.getInteger(MediaFormat.KEY_SAMPLE_RATE)).also {
                         analyzer = it
