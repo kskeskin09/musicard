@@ -27,13 +27,10 @@ fun FourCoverArt(
     modifier: Modifier = Modifier,
     size: Dp = Dp.Unspecified,
     corner: Dp = PlayerArtCorner,
-    // See PageCoverFrame.
-    sharedElement: Modifier = Modifier,
 ) {
     // Fills the top of the page edge to edge when that setting is on.
     PageCoverFrame(
         modifier = modifier,
-        sharedElement = sharedElement,
         size = size,
         corner = corner,
         shadow = 0.dp,

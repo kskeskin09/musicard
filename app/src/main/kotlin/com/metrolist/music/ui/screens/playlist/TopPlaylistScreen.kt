@@ -5,8 +5,6 @@
 
 package com.metrolist.music.ui.screens.playlist
 
-import com.metrolist.music.ui.utils.sharedCoverTarget
-import com.metrolist.music.ui.utils.listCoverKey
 import com.metrolist.music.ui.component.pageTopBarBackground
 import com.metrolist.music.ui.component.pageTopBarGlass
 import com.metrolist.music.ui.theme.pageTintBackground
@@ -312,7 +310,6 @@ fun TopPlaylistScreen(
                                     downloadState = downloadState,
                                     onShowRemoveDownloadDialog = { showRemoveDownloadDialog = true },
                                     menuState = menuState,
-                                    coverKey = listCoverKey("top_playlist/${viewModel.top}"),
                                     modifier = Modifier.animateItem()
                                 )
                                 }
@@ -570,7 +567,6 @@ private fun TopPlaylistHeader(
     downloadState: Int,
     onShowRemoveDownloadDialog: () -> Unit,
     menuState: com.metrolist.music.ui.component.MenuState,
-    coverKey: String,
     modifier: Modifier = Modifier
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
@@ -589,7 +585,7 @@ private fun TopPlaylistHeader(
         ) {
             // The covers of the four most played songs of the chosen period, 2×2.
             val covers = songs.take(4).map { it.thumbnailUrl }
-            FourCoverArt(covers = covers, sharedElement = Modifier.sharedCoverTarget(coverKey))
+            FourCoverArt(covers = covers)
         }
 
         // Playlist Name

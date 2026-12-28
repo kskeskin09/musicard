@@ -8,7 +8,6 @@ package com.metrolist.music.ui.screens.library
 import com.metrolist.music.ui.utils.albumCoverSource
 import com.metrolist.music.ui.utils.sharedCoverSource
 import com.metrolist.music.ui.utils.playlistCoverKey
-import com.metrolist.music.ui.utils.listCoverKey
 import com.metrolist.music.ui.utils.PlaylistCoverPreviewCache
 import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
@@ -793,7 +792,6 @@ private fun AutoPlaylistCover(auto: AutoPlaylist) {
         contentAlignment = Alignment.Center,
         modifier =
             Modifier
-                .sharedCoverSource(listCoverKey(auto.route))
                 .size(CoverSize)
                 .clip(RoundedCornerShape(CoverCorner))
                 .background(background),

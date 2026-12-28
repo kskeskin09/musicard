@@ -20,7 +20,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -95,14 +94,6 @@ fun playlistCoverKey(playlist: Playlist): String {
     val opensOnline = !playlist.playlist.isEditable && playlist.songCount == 0 && browseId != null
     return playlistCoverKey(if (opensOnline) browseId!! else playlist.id)
 }
-
-/**
- * The cover key of a list without a cover of its own on its card (Liked, Top, Downloaded…), by the
- * [route] of its page. The card's icon turns into the page's cover while it grows.
- */
-fun listCoverKey(route: String): String = "$ListCoverPrefix$route"
-
-private const val ListCoverPrefix = "list_cover_"
 
 /**
  * Knows which cover card was tapped, so exactly that one travels to the page it opens. The same
@@ -252,19 +243,10 @@ fun Modifier.sharedCoverTarget(key: String): Modifier {
     if (!arrival.ready) return this
     return with(sharedScope) {
         val state = rememberSharedContentState(key = key)
-        if (key.startsWith(ListCoverPrefix)) {
-            // The card shows an icon, the page covers: one fades into the other on the way.
-            this@sharedCoverTarget.sharedBounds(
-                sharedContentState = state,
-                animatedVisibilityScope = animatedScope,
-                resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.FillBounds),
-            )
-        } else {
-            this@sharedCoverTarget.sharedElement(
-                sharedContentState = state,
-                animatedVisibilityScope = animatedScope,
-            )
-        }
+        this@sharedCoverTarget.sharedElement(
+            sharedContentState = state,
+            animatedVisibilityScope = animatedScope,
+        )
     }
 }
 
