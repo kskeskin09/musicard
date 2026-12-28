@@ -2654,8 +2654,10 @@ fun BottomSheetPlayer(
                                     Modifier
                                         .layout { measurable, constraints ->
                                             val placeable = measurable.measure(constraints)
-                                            vocalSliderPx = placeable.height.toFloat()
-                                            layout(placeable.width, 0) { placeable.place(0, -placeable.height) }
+                                            // Close to the progress bar: partly in the gap above it.
+                                            val above = (placeable.height - 12.dp.roundToPx()).coerceAtLeast(0)
+                                            vocalSliderPx = above.toFloat()
+                                            layout(placeable.width, 0) { placeable.place(0, -above) }
                                         }.graphicsLayer { alpha = ((cardExpand - 0.5f) * 2f).coerceIn(0f, 1f) }
                                         .padding(horizontal = PlayerHorizontalPadding + 4.dp),
                                 onGone = { vocalSliderPx = 0f },
