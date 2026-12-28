@@ -1096,7 +1096,7 @@ private fun PlayerPreview(
                             CompactLyrics(
                                 lyrics = lyricsText,
                                 positionProvider = positionProvider,
-                                color = Color.White,
+                                color = { Color.White },
                                 isPlaying = true,
                                 expandFraction = { e },
                                 openBottomPadding = lyricsBottomSpace,

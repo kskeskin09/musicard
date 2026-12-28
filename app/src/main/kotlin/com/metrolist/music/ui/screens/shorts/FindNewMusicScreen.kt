@@ -684,7 +684,7 @@ private fun ShortsLyricLine(
         SweepingWordsLine(
             words = words,
             positionMsProvider = positionMs,
-            color = color,
+            color = { color },
             dimAlpha = { dim },
             style = style,
             textAlign = TextAlign.Center,
