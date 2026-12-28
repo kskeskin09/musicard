@@ -685,7 +685,7 @@ private fun ShortsLyricLine(
             words = words,
             positionMsProvider = positionMs,
             color = color,
-            dimAlpha = dim,
+            dimAlpha = { dim },
             style = style,
             textAlign = TextAlign.Center,
             liftSungPart = modern,
