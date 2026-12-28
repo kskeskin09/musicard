@@ -472,18 +472,24 @@ fun PlayerBottomCard(
 
                 else ->
                     Box(modifier = pageModifier) {
-                        UpNextList(
-                            contentColor = contentColor,
-                            isListenTogetherGuest = isListenTogetherGuest,
-                            expandFraction = expandFraction,
-                            openBottomPadding = openBottomPadding,
-                            // The card's header takes part of the way it opens.
-                            openGrowthPx = {
-                                with(density) { openTravelPx() - (statusTop + OpenHeaderHeight).toPx() }
-                                    .coerceAtLeast(0f)
-                            },
-                            onSongMoreClick = onQueueSongMoreClick,
-                        )
+                        Column {
+                            NextChangeStatus(
+                                contentColor = contentColor,
+                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+                            )
+                            UpNextList(
+                                contentColor = contentColor,
+                                isListenTogetherGuest = isListenTogetherGuest,
+                                expandFraction = expandFraction,
+                                openBottomPadding = openBottomPadding,
+                                // The card's header takes part of the way it opens.
+                                openGrowthPx = {
+                                    with(density) { openTravelPx() - (statusTop + OpenHeaderHeight).toPx() }
+                                        .coerceAtLeast(0f)
+                                },
+                                onSongMoreClick = onQueueSongMoreClick,
+                            )
+                        }
                         TouchShieldUnderControls(openBottomCoverPx)
                     }
             }

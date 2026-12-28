@@ -72,6 +72,7 @@ data class DjTransition(
          * @param beginning beats at the start of the next song
          * @param blendMs the blend length asked for; it is rounded to whole bars, and shortened when
          *   the last part of the song has no room for it
+         * @param notBeforeMs earliest moment to start at, when a part of the song's end is over already
          * @return null when the tempos are too far apart or there is no room at all
          */
         fun plan(
@@ -79,6 +80,7 @@ data class DjTransition(
             endingDurationMs: Double,
             beginning: BeatGrid,
             blendMs: Double,
+            notBeforeMs: Double = 0.0,
         ): DjTransition? {
             val tempoRatio = tempoRatio(ending.bpm, beginning.bpm) ?: return null
             val isSameTempo = abs(ending.bpm / beginning.bpm - tempoRatio) < 1e-9
@@ -86,7 +88,7 @@ data class DjTransition(
             var inBeat = 0
             while (beginning.beatMs(inBeat) < beginning.audibleStartMs) inBeat++
 
-            val earliestMs = earliestStartMs(endingDurationMs)
+            val earliestMs = maxOf(earliestStartMs(endingDurationMs), notBeforeMs)
             val firstBeat = ceil((earliestMs - ending.firstBeatMs) / ending.periodMs).toInt().coerceAtLeast(0)
             val barMs = ending.periodMs * BeatGrid.BEATS_PER_BAR
             for (bars in (blendMs / barMs).roundToInt().coerceAtLeast(1) downTo 1) {

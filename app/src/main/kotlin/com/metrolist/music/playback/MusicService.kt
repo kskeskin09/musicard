@@ -205,7 +205,9 @@ import com.metrolist.music.playback.alarm.MusicAlarmScheduler
 import com.metrolist.music.playback.alarm.MusicAlarmStore
 import com.metrolist.music.playback.audio.AudioTrackLead
 import com.metrolist.music.playback.audio.SilenceDetectorAudioProcessor
+import com.metrolist.music.playback.dj.ChangePlan
 import com.metrolist.music.playback.dj.DjTransition
+import com.metrolist.music.playback.dj.NextChange
 import com.metrolist.music.playback.dj.SongBeatReader
 import com.metrolist.music.playback.dj.SongTempos
 import com.metrolist.music.playback.dj.TempoShuffler
@@ -346,6 +348,17 @@ class MusicService :
     private var djJob: Job? = null
     private var djGlideJob: Job? = null
     private var djSpeed: DjSpeed? = null
+
+    private val _nextChange = MutableStateFlow<NextChange?>(null)
+
+    /** How the playing song will go over to the next one; null while tempo shuffle isn't at work. */
+    val nextChange = _nextChange.asStateFlow()
+
+    private var djDropReason: NextChange.Reason? = null
+    private val _missedBlend = MutableStateFlow<NextChange.Reason?>(null)
+
+    /** Why the playing song started without a blend although tempo shuffle was on. */
+    val missedBlend = _missedBlend.asStateFlow()
 
     /** How long the next song takes to be heard after it is told to play, learned as songs change. */
     private var djStartLatencyMs = 60.0
@@ -4367,6 +4380,7 @@ class MusicService :
                 CacheDataSource
                     .Factory()
                     .setCache(playerCache)
+                    .setCacheWriteDataSinkFactory(songCacheSinkFactory(playerCache))
                     .setUpstreamDataSourceFactory(
                         createHttpDataSourceFactory(streamTransferListener),
                     ),
@@ -6010,6 +6024,13 @@ class MusicService :
         newPosition: Player.PositionInfo,
         reason: Int,
     ) {
+        if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
+            noteMissedBlend()
+        } else if (oldPosition.mediaItemIndex != newPosition.mediaItemIndex) {
+            _missedBlend.value = null
+            _nextChange.value = null
+            djDropReason = null
+        }
         // A song that followed without a crossfade (a gapless album) still needs its own.
         if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
             scheduleCrossfade()
@@ -6022,6 +6043,9 @@ class MusicService :
         djJob?.cancel()
         djJob = null
         discardPreparedPlayer()
+        if (!isTempoShuffling || player.repeatMode == REPEAT_MODE_ONE || !player.hasNextMediaItem()) {
+            _nextChange.value = null
+        }
 
         val duration = player.duration
         if (duration == C.TIME_UNSET) return
@@ -6055,43 +6079,79 @@ class MusicService :
     }
 
     /**
-     * Near the end of the song, looks for a way to blend the next one in on the beat, in the last
-     * part of the song. Until one is found the plain crossfade at [crossfadeTime] stays scheduled, if
-     * there is to be one.
+     * Looks for a way to blend the next song in on the beat, in the last part of this one, and does
+     * it. Until then the plain crossfade at [crossfadeTime] stays scheduled, if there is to be one.
+     *
+     * This starts as soon as the song plays, so a plan is ready even if the user jumps to its end.
      */
     private suspend fun prepareDjTransition(crossfadeTime: Long?) {
         val current = player.currentMediaItem ?: return
         val duration = player.duration
-        if (current.metadata?.isEpisode == true) return
-        waitForPosition(DjTransition.earliestStartMs(duration.toDouble()).toLong() - DJ_LOOKUP_LEAD_MS)
-        while (player.currentPosition < duration - DJ_PREPARE_LEAD_MS) {
-            val next = nextMediaItem() ?: return
-            if (next.metadata?.isEpisode != true) {
-                val transition =
-                    withContext(Dispatchers.Default) {
-                        val ending = songBeatReader.ending(current.mediaId, duration) { isActive }?.grid
-                        val beginning = ending?.let { songBeatReader.beginning(next.mediaId) { isActive }?.grid }
-                        beginning?.let { DjTransition.plan(ending, duration.toDouble(), it, DJ_BLEND_MS) }
-                    }
-                if (transition != null && transition.outMs > player.currentPosition + DJ_MIN_PREPARE_MS) {
-                    Timber.tag(TAG).d("DJ transition into ${next.mediaId}: $transition")
-                    waitForPosition(transition.outMs.toLong() - DJ_PREPARE_LEAD_MS)
-                    if (nextMediaItem()?.mediaId == next.mediaId) {
-                        startDjTransition(transition, crossfadeTime)
-                        return
-                    }
-                }
+        if (current.metadata?.isEpisode == true) {
+            _nextChange.value = null
+            return
+        }
+        if (_nextChange.value == null) _nextChange.value = NextChange.Checking
+        // Songs that are only skipped through aren't looked at.
+        if (player.currentPosition < DJ_SKIP_THROUGH_MS) delay(DJ_SKIP_THROUGH_MS)
+        while (player.currentPosition < duration - DJ_GIVE_UP_MS) {
+            val next = nextMediaItem()
+            if (next == null || next.metadata?.isEpisode == true) {
+                _nextChange.value = null
+                delay(DJ_RETRY_MS)
+                continue
             }
-            // The next song may still be loading, or the user may pick another one.
-            delay(DJ_RETRY_MS)
+            val notBefore = player.currentPosition + DJ_MIN_PREPARE_MS
+            val plan =
+                withContext(Dispatchers.Default) {
+                    ChangePlan.of(
+                        ending = songBeatReader.ending(current.mediaId, duration) { isActive },
+                        beginning = songBeatReader.beginning(next.mediaId) { isActive },
+                        durationMs = duration.toDouble(),
+                        blendMs = DJ_BLEND_MS,
+                        notBeforeMs = notBefore.toDouble(),
+                    )
+                }
+            val isStillNext = { nextMediaItem()?.mediaId == next.mediaId }
+            if (!isStillNext()) continue
+            // Finding the beats takes a while; the moment may be over by now.
+            val transition = plan.transition?.takeIf { it.outMs > player.currentPosition + DJ_MIN_PREPARE_MS / 2 }
+            _nextChange.value = if (plan.transition != null && transition == null) NextChange.Checking else plan.change
+            if (transition != null) {
+                Timber.tag(TAG).d("DJ transition into ${next.mediaId}: $transition")
+                if (waitForPosition(transition.outMs.toLong() - DJ_PREPARE_LEAD_MS, isStillNext) &&
+                    startDjTransition(transition, crossfadeTime)
+                ) {
+                    return
+                }
+                // There may be a later moment or another next song.
+                delay(DJ_TICK_MS)
+                continue
+            }
+            // The songs may still be loading, or the queue may change.
+            if (plan.transition == null) delay(DJ_RETRY_MS)
         }
     }
 
+    /** Remembers why the song that starts now wasn't blended in. */
+    private fun noteMissedBlend() {
+        _missedBlend.value =
+            when (val change = _nextChange.value) {
+                null -> null
+                is NextChange.Normal -> djDropReason ?: change.reason
+                is NextChange.Checking -> djDropReason ?: NextChange.Reason.NotLoaded
+                is NextChange.Blend -> djDropReason ?: NextChange.Reason.Interrupted
+            }
+        _nextChange.value = null
+        djDropReason = null
+    }
+
+    /** False when the blend could not be done. */
     private suspend fun startDjTransition(
         transition: DjTransition,
         crossfadeTime: Long?,
-    ) {
-        if (isCrossfading) return
+    ): Boolean {
+        if (isCrossfading) return false
         crossfadeMessage?.cancel()
         crossfadeMessage = null
 
@@ -6109,16 +6169,19 @@ class MusicService :
         val isReady = prepared != null && prepared === secondaryPlayer && prepared.playbackState == Player.STATE_READY
         if (isReady && mayCrossfadeNow() && base == player.playbackParameters && songs == mediaIds(player)) {
             performCrossfadeSwap(transition)
-            return
+            return true
         }
-        Timber.tag(TAG).d("DJ transition dropped")
+        Timber.tag(TAG).d("DJ transition dropped, next song ready: $isReady")
+        djDropReason = if (isReady) NextChange.Reason.Interrupted else NextChange.Reason.NotReady
         discardPreparedPlayer()
-        if (crossfadeTime == null) return
-        if (player.currentPosition < crossfadeTime) {
-            scheduleCrossfadeAt(crossfadeTime)
-        } else if (mayCrossfadeNow()) {
-            startCrossfade()
+        if (crossfadeTime != null) {
+            if (player.currentPosition < crossfadeTime) {
+                scheduleCrossfadeAt(crossfadeTime)
+            } else if (mayCrossfadeNow()) {
+                startCrossfade()
+            }
         }
+        return false
     }
 
     private fun mediaIds(player: Player) = List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId }
@@ -6126,11 +6189,16 @@ class MusicService :
     private fun nextMediaItem(): MediaItem? =
         player.nextMediaItemIndex.takeIf { it != C.INDEX_UNSET }?.let(player::getMediaItemAt)
 
-    private suspend fun waitForPosition(positionMs: Long) {
+    /** False if [isWanted] stopped being true before. */
+    private suspend fun waitForPosition(
+        positionMs: Long,
+        isWanted: () -> Boolean = { true },
+    ): Boolean {
         while (true) {
+            if (!isWanted()) return false
             val speed = player.playbackParameters.speed.coerceAtLeast(0.01f)
             val remaining = ((positionMs - player.currentPosition) / speed).toLong()
-            if (remaining <= 0) return
+            if (remaining <= 0) return true
             // Long waits are cut short, as the speed can change; the last bit is checked closely.
             delay(if (remaining > 400) (remaining - 200).coerceAtMost(5_000) else remaining.coerceAtMost(5))
         }
@@ -6165,6 +6233,7 @@ class MusicService :
         if (targetIndex == C.INDEX_UNSET) return
 
         prepareSecondaryPlayer(targetIndex, positionMs = 0, parameters = userPlaybackParameters, play = true) ?: return
+        noteMissedBlend()
         performCrossfadeSwap()
     }
 
@@ -6211,6 +6280,9 @@ class MusicService :
         if (transition != null) {
             copyPlayOrder(nextPlayer)
             djSpeed = DjSpeed(nextPlayer, base = currentPlayer.playbackParameters)
+            _nextChange.value = null
+            _missedBlend.value = null
+            djDropReason = null
         }
 
         fadingPlayer = currentPlayer
@@ -6453,11 +6525,13 @@ class MusicService :
     }
 
     companion object {
-        /** Beats are looked up this long before the crossfade, when the next song is loaded. */
         private const val DJ_BLEND_MS = 8_000.0
         private const val SONG_TEMPOS_FILE = "song_tempos.txt"
         private const val MAX_LIGHT_START_BYTES = 1_000_000L
-        private const val DJ_LOOKUP_LEAD_MS = 45_000L
+
+        /** This close to the end no blend fits anymore. */
+        private const val DJ_GIVE_UP_MS = 5_000L
+        private const val DJ_SKIP_THROUGH_MS = 3_000L
         private const val DJ_PREPARE_LEAD_MS = 8_000L
         private const val DJ_MIN_PREPARE_MS = 3_000L
         private const val DJ_RETRY_MS = 5_000L

@@ -118,6 +118,7 @@ class TempoShuffler(
             }
             val duration = player().duration
             val reading = if (duration > 0) withContext(Dispatchers.Default) { beats.ending(songId, duration) { isActive } } else null
+            if (reading?.error != null) break
             if (reading == null) delay(ENDING_RETRY_MS)
         }
         if (player().currentMediaItem?.mediaId == songId) sort()
@@ -126,7 +127,10 @@ class TempoShuffler(
     private suspend fun lookUp(mediaId: String) {
         try {
             val stored = withContext(Dispatchers.Default) { beats.beginning(mediaId) { isActive } }
-            if (stored != null) return
+            if (stored != null) {
+                if (stored.error != null) failed.add(mediaId)
+                return
+            }
             if (!mayFetch()) {
                 notStored.add(mediaId)
                 return
