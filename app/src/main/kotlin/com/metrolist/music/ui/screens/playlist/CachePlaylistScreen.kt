@@ -5,8 +5,6 @@
 
 package com.metrolist.music.ui.screens.playlist
 
-import com.metrolist.music.ui.utils.sharedCoverTarget
-import com.metrolist.music.ui.utils.listCoverKey
 import com.metrolist.music.ui.component.pageTopBarBackground
 import com.metrolist.music.ui.component.pageTopBarGlass
 import com.metrolist.music.ui.theme.pageTintBackground
@@ -247,7 +245,6 @@ fun CachePlaylistScreen(
                                 songs = filteredSongs,
                                 context = context,
                                 menuState = menuState,
-                                coverKey = listCoverKey("cache_playlist/cached"),
                                 modifier = Modifier.animateItem()
                             )
                             }
@@ -488,7 +485,6 @@ private fun CachePlaylistHeader(
     songs: List<Song>,
     context: android.content.Context,
     menuState: com.metrolist.music.ui.component.MenuState,
-    coverKey: String,
     modifier: Modifier = Modifier
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
@@ -504,7 +500,7 @@ private fun CachePlaylistHeader(
         Box(
             modifier = Modifier.padding(top = 8.dp, bottom = 20.dp)
         ) {
-            FourCoverArt(covers = songs.take(4).map { it.thumbnailUrl }, sharedElement = Modifier.sharedCoverTarget(coverKey))
+            FourCoverArt(covers = songs.take(4).map { it.thumbnailUrl })
         }
 
         // Playlist Name
