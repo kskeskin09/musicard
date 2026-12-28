@@ -53,7 +53,7 @@ object TasteCode {
     const val MAX_ARTISTS = 30
     const val MAX_GENRES = 6
     private const val VERSION = 1
-    private const val MAX_NAME_BYTES = 24
+    private const val MAX_NAME_BYTES = 40
     private const val MAX_LINK_BYTES = 80
     private const val PHOTO_PART_BYTES = 370
     private const val PHOTO_PART = "MUSICARD:"
@@ -262,10 +262,15 @@ object TasteCode {
             else -> null
         }
 
-    private fun DataOutputStream.writeText(text: String) {
-        var cut = text
+    /** [name] as the code carries it: cut between letters when it is very long. */
+    fun shortName(name: String): String {
+        var cut = name
         while (cut.toByteArray().size > MAX_NAME_BYTES) cut = cut.substring(0, cut.offsetByCodePoints(cut.length, -1))
-        val bytes = cut.toByteArray()
+        return cut
+    }
+
+    private fun DataOutputStream.writeText(text: String) {
+        val bytes = shortName(text).toByteArray()
         writeByte(bytes.size)
         write(bytes)
     }

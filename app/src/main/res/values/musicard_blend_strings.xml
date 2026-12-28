@@ -9,14 +9,14 @@
     <string name="blend_send_link">Send my link</string>
     <string name="blend_paste_link">Paste friend\'s link</string>
     <string name="blend_share_text">Let\'s see how well our music taste matches on Musicard:</string>
-    <string name="blend_privacy">The code holds your first name, your profile picture and a summary of what you listened to most: songs, artists, genres and times of day. Musicard doesn\'t upload it anywhere; it goes only to whoever you show or send it to.</string>
+    <string name="blend_privacy">The code holds your username, your profile picture and a summary of what you listened to most: songs, artists, genres and times of day. Musicard doesn\'t upload it anywhere; it goes only to whoever you show or send it to.</string>
     <string name="blend_no_history">Listen to a few songs first. Your code is made from what you play.</string>
     <string name="blend_error_code">That isn\'t a shared taste code. Ask your friend for a new one.</string>
     <string name="blend_error_own">That\'s your own code. Read your friend\'s.</string>
     <string name="blend_error_offline">Couldn\'t load your friend\'s songs. Check your internet and try again.</string>
     <string name="blend_received">%1$s shared their music taste with you</string>
     <string name="blend_make">Make our playlist</string>
-    <string name="blend_name_title">What should your friend see as your name?</string>
+    <string name="blend_name_title">Enter a username for your friend to see</string>
     <string name="blend_name_save">Continue</string>
     <string name="blend_percent">%1$d%%</string>
     <string name="blend_match_label">Your taste match</string>
