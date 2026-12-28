@@ -32,8 +32,11 @@ sealed interface NextChange {
 
         data object NoBeatAtStart : Reason
 
-        /** The last part of the song is over, or has no room for a bar of the next one. */
+        /** The last part of the song has no room for a bar of the next one. */
         data object NoRoom : Reason
+
+        /** The song is already past the moment, mostly because the user jumped ahead. */
+        data object MomentOver : Reason
 
         /** The songs weren't loaded far enough before the change. */
         data object NotLoaded : Reason
@@ -65,7 +68,7 @@ class ChangePlan(
         /**
          * @param ending what was found at the end of the playing song; null when it can't be read yet
          * @param beginning the same for the start of the next song
-         * @param notBeforeMs earliest moment in the playing song that can still be reached
+         * @param reachableFromMs earliest moment in the playing song that can still be reached
          * @param triedLoading whether missing parts were loaded, so waiting for them has no use
          */
         fun of(
@@ -73,7 +76,7 @@ class ChangePlan(
             beginning: SongBeatReader.Reading?,
             durationMs: Double,
             blendMs: Double,
-            notBeforeMs: Double,
+            reachableFromMs: Double,
             triedLoading: Boolean = false,
         ): ChangePlan {
             if (ending == null || beginning == null) {
@@ -88,8 +91,9 @@ class ChangePlan(
                 return normal(NextChange.Reason.TemposApart(outGrid.bpm.roundToInt(), inGrid.bpm.roundToInt()))
             }
             val transition =
-                DjTransition.plan(outGrid, durationMs, inGrid, blendMs, notBeforeMs)
+                DjTransition.plan(outGrid, durationMs, inGrid, blendMs)
                     ?: return normal(NextChange.Reason.NoRoom)
+            if (transition.outMs < reachableFromMs) return normal(NextChange.Reason.MomentOver)
             return ChangePlan(NextChange.Blend(transition.outMs.toLong()), transition)
         }
 

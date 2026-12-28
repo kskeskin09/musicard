@@ -286,8 +286,6 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import timber.log.Timber
 import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.sin
 import java.io.ObjectInputStream
 import java.io.ObjectOutputStream
 import java.time.LocalDateTime
@@ -941,6 +939,7 @@ class MusicService :
             },
         )
         player = createExoPlayer(prefs = startupPrefs!!)
+        _playerFlow.value = player
         player.addListener(this@MusicService)
         sleepTimer =
             SleepTimer(scope, player) { multiplier ->
@@ -1793,8 +1792,8 @@ class MusicService :
         player.addAnalyticsListener(historyReporter.statsListener)
         player.addAnalyticsListener(historyReporter.listener)
 
-        // Cleanup handled manually in onDestroy/release
-        _playerFlow.value = player
+        // Cleanup handled manually in onDestroy/release. The app isn't told about this player here:
+        // it may only be getting ready in the background while another one plays.
         return player
     }
 
@@ -6145,7 +6144,7 @@ class MusicService :
      * Looks for a way to blend the next song in on the beat, in the last part of this one, and does
      * it. Until then the plain crossfade at [crossfadeTime] stays scheduled, if there is to be one.
      *
-     * This starts as soon as the song plays, so a plan is ready even if the user jumps to its end.
+     * The moment is fixed for two songs: if the user jumps past it, the song plays to its end.
      */
     private suspend fun prepareDjTransition(crossfadeTime: Long?) {
         val current = player.currentMediaItem ?: return
@@ -6166,7 +6165,6 @@ class MusicService :
                 delay(DJ_RETRY_MS)
                 continue
             }
-            val notBefore = player.currentPosition + DJ_MIN_PREPARE_MS
             // The player usually stores both parts by itself. After a jump in the song, or while it
             // loads only a few minutes ahead, it doesn't, and they are loaded just for this.
             val isWaitOver = tries++ >= DJ_TRIES_BEFORE_LOADING || duration - player.currentPosition < DJ_LOAD_NOW_MS
@@ -6180,14 +6178,14 @@ class MusicService :
                         beginning = songBeatReader.beginning(next.mediaId, mayLoad) { isActive },
                         durationMs = duration.toDouble(),
                         blendMs = DJ_BLEND_MS,
-                        notBeforeMs = notBefore.toDouble(),
+                        reachableFromMs = (player.currentPosition + DJ_MIN_PREPARE_MS).toDouble(),
                         triedLoading = mayLoad || loadsSoFar > 0,
                     )
                 }
             val isStillNext = { nextMediaItem()?.mediaId == next.mediaId }
             if (!isStillNext()) continue
             // Finding the beats takes a while; the moment may be over by now.
-            val transition = plan.transition?.takeIf { it.outMs > player.currentPosition + DJ_MIN_PREPARE_MS / 2 }
+            val transition = plan.transition?.takeIf { it.outMs >= player.currentPosition + DJ_MIN_PREPARE_MS }
             _nextChange.value = if (plan.transition != null && transition == null) NextChange.Checking else plan.change
             if (transition != null) {
                 Timber.tag(TAG).d("DJ transition into ${next.mediaId}: $transition")
@@ -6196,7 +6194,7 @@ class MusicService :
                 ) {
                     return
                 }
-                // There may be a later moment or another next song.
+                // There may be another next song.
                 delay(DJ_TICK_MS)
                 continue
             }
@@ -6359,7 +6357,6 @@ class MusicService :
 
         fadingPlayer = currentPlayer
         player = nextPlayer
-        _playerFlow.value = player
         secondaryPlayer = null
 
         // Do not persist the retired player's temporary repeat-off state.
@@ -6393,6 +6390,8 @@ class MusicService :
         nextPlayer.addListener(this)
         sleepTimer?.let { nextPlayer.addListener(it) }
         if (transition != null) nextPlayer.play()
+        // Only now, so the app never sees the new player standing still.
+        _playerFlow.value = nextPlayer
 
         sleepTimer?.player = player
 
@@ -6499,10 +6498,15 @@ class MusicService :
             val inPosition = incoming.currentPosition.toDouble()
             val progress = (outPosition - transition.outMs) / transition.durationMs
             if (progress >= 1 || outgoing.playbackState != Player.STATE_READY) break
-            // Both songs together stay equally loud.
-            val angle = progress.coerceAtLeast(0.0) * Math.PI / 2
-            incoming.volume = volume * sin(angle).toFloat()
-            outgoing.volume = volume * cos(angle).toFloat()
+            val volumes =
+                transition.volumesAt(
+                    outPositionMs = outPosition,
+                    inPositionMs = inPosition,
+                    playingGain = playerNormalizationProcessors[outgoing]?.linearGain ?: 1.0,
+                    nextGain = playerNormalizationProcessors[incoming]?.linearGain ?: 1.0,
+                )
+            incoming.volume = volume * volumes.next
+            outgoing.volume = volume * volumes.playing
 
             if (ticksToSkip > 0) {
                 ticksToSkip--
@@ -6605,7 +6609,7 @@ class MusicService :
         private const val DJ_GIVE_UP_MS = 5_000L
         private const val DJ_SKIP_THROUGH_MS = 3_000L
         private const val DJ_PREPARE_LEAD_MS = 8_000L
-        private const val DJ_MIN_PREPARE_MS = 3_000L
+        private const val DJ_MIN_PREPARE_MS = 1_500L
         private const val DJ_RETRY_MS = 5_000L
         private const val DJ_TRIES_BEFORE_LOADING = 2
         private const val DJ_LOAD_NOW_MS = 60_000L

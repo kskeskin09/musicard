@@ -149,6 +149,7 @@ class SongBeatReader(
     ): Reading? {
         val info = MediaCodec.BufferInfo()
         var analyzer: BeatAnalyzer? = null
+        var meter: Loudness.Meter? = null
         var startMs = 0.0
         var reachedMs = 0L
         var inputDone = false
@@ -188,19 +189,22 @@ class SongBeatReader(
                     !format.containsKey(MediaFormat.KEY_PCM_ENCODING) ||
                         format.getInteger(MediaFormat.KEY_PCM_ENCODING) == AudioFormat.ENCODING_PCM_16BIT
                 if (!pcm16) return Reading(grid = null, error = "PCM")
+                val samples = mono(codec.getOutputBuffer(index)!!, info, channels)
                 val target =
                     analyzer ?: BeatAnalyzer(format.getInteger(MediaFormat.KEY_SAMPLE_RATE)).also {
                         analyzer = it
                         startMs = info.presentationTimeUs / 1000.0
+                        meter = Loudness.Meter(format.getInteger(MediaFormat.KEY_SAMPLE_RATE), startMs)
                     }
-                target.add(mono(codec.getOutputBuffer(index)!!, info, channels))
+                target.add(samples)
+                meter?.add(samples)
                 reachedMs = info.presentationTimeUs / 1000
             }
             codec.releaseOutputBuffer(index, false)
             if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
         }
         if (reachedMs < toMs - MAX_MISSING_MS) return null
-        return Reading(analyzer?.finish(startMs))
+        return Reading(analyzer?.finish(startMs)?.copy(loudness = meter?.finish()))
     }
 
     private fun mono(

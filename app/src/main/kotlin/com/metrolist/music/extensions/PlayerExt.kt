@@ -69,6 +69,24 @@ fun Player.getQueueWindows(): List<Timeline.Window> {
     return queue.toList()
 }
 
+/**
+ * Songs that blend into each other play in two players. Both hold the same queue but give it new
+ * keys, and lists would jump to the next song instead of sliding there. This finds the old key for
+ * every new one.
+ */
+fun matchQueueKeys(
+    before: List<Timeline.Window>,
+    after: List<Timeline.Window>,
+): Map<Any, Any> {
+    val oldByIndex = before.associateBy { it.firstPeriodIndex }
+    return after
+        .mapNotNull { window ->
+            oldByIndex[window.firstPeriodIndex]
+                ?.takeIf { it.mediaItem.mediaId == window.mediaItem.mediaId }
+                ?.let { window.uid to it.uid }
+        }.toMap()
+}
+
 fun Player.getCurrentQueueIndex(): Int {
     if (currentTimeline.isEmpty) {
         return -1

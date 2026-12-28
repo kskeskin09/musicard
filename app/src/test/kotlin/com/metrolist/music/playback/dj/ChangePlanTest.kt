@@ -3,7 +3,6 @@ package com.metrolist.music.playback.dj
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChangePlanTest {
@@ -15,9 +14,9 @@ class ChangePlanTest {
     private fun plan(
         ending: SongBeatReader.Reading?,
         beginning: SongBeatReader.Reading?,
-        notBeforeMs: Double = 0.0,
+        reachableFromMs: Double = 0.0,
         triedLoading: Boolean = false,
-    ) = ChangePlan.of(ending, beginning, 195_000.0, 8_000.0, notBeforeMs, triedLoading)
+    ) = ChangePlan.of(ending, beginning, 195_000.0, 8_000.0, reachableFromMs, triedLoading)
 
     @Test
     fun blendsSongsOfTheSameTempo() {
@@ -26,11 +25,12 @@ class ChangePlanTest {
     }
 
     @Test
-    fun stillBlendsWhenAPartOfTheEndIsOver() {
-        val plan = plan(ending(120.0), beginning(120.0), notBeforeMs = 188_000.0)
-        assertNotNull(plan.transition)
-        assertTrue(plan.transition!!.outMs >= 188_000)
-        assertTrue(plan.transition!!.outMs + plan.transition!!.durationMs <= 194_000)
+    fun aMomentThatWasSkippedIsNotReplacedByALaterOne() {
+        val moment = plan(ending(120.0), beginning(120.0)).transition!!.outMs
+        assertNotNull(plan(ending(120.0), beginning(120.0), reachableFromMs = moment).transition)
+        val late = plan(ending(120.0), beginning(120.0), reachableFromMs = moment + 1)
+        assertNull(late.transition)
+        assertEquals(NextChange.Normal(NextChange.Reason.MomentOver), late.change)
     }
 
     @Test
@@ -45,7 +45,6 @@ class ChangePlanTest {
         assertEquals(NextChange.Reason.TemposApart(98, 124), reason(plan(ending(98.0), beginning(124.0))))
         assertEquals(NextChange.Reason.NoBeatAtEnd, reason(plan(noBeat, beginning(120.0))))
         assertEquals(NextChange.Reason.NoBeatAtStart, reason(plan(ending(120.0), noBeat)))
-        assertEquals(NextChange.Reason.NoRoom, reason(plan(ending(120.0), beginning(120.0), notBeforeMs = 193_000.0)))
         assertEquals(
             NextChange.Reason.Unreadable("CodecException"),
             reason(plan(ending(120.0), SongBeatReader.Reading(null, "CodecException"))),

@@ -206,6 +206,7 @@
     <string name="no_blend_no_beat_at_end">bitişte düzenli ritim yok</string>
     <string name="no_blend_no_beat_at_start">girişte düzenli ritim yok</string>
     <string name="no_blend_no_room">sonda yer kalmadı</string>
+    <string name="no_blend_moment_over">geçiş anı geçildi</string>
     <string name="no_blend_not_loaded">şarkı zamanında yüklenmedi</string>
     <string name="no_blend_end_not_loaded">bu şarkının sonu yüklenemedi</string>
     <string name="no_blend_start_not_loaded">sıradaki şarkı yüklenemedi</string>

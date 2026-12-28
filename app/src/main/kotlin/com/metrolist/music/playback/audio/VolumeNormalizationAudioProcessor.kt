@@ -28,6 +28,9 @@ class VolumeNormalizationAudioProcessor : BaseAudioProcessor() {
     @Volatile
     private var currentGain = GainState(0, 1.0)
 
+    /** What samples are multiplied with right now. */
+    val linearGain: Double get() = if (enabled) currentGain.linearGain else 1.0
+
     @Synchronized
     fun setTargetGain(gainMb: Int) {
         if (currentGain.targetGainMb != gainMb) {
