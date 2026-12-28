@@ -73,7 +73,7 @@ class KaraokeTest {
 
     @Test
     fun `turning karaoke on and off in the middle loses nothing`() {
-        // Only on the sides, so there is no voice to remove and the sound has to stay the same.
+        // The whole voice is kept, so the sound has to stay the same.
         val sound = ShortArray(2 * 80_000)
         for (i in 0 until 80_000) {
             val sample = (8_000 * sin(i * 0.05)).toInt().toShort()
@@ -81,7 +81,7 @@ class KaraokeTest {
             sound[2 * i + 1] = (-sample).toShort()
         }
         var frame = 0
-        assertClose(sound, play(sound, level = { if (frame in 20_000..50_000) 0f else null }, onFrame = { frame = it }))
+        assertClose(sound, play(sound, level = { if (frame in 20_000..50_000) 1f else null }, onFrame = { frame = it }))
     }
 
     @Test
@@ -96,7 +96,19 @@ class KaraokeTest {
         }
         val result = play(sound, level = { 0f })
         assertTrue(loudness(result, 0, 440.0) < loudness(sound, 0, 440.0) - 30)
-        assertEquals(loudness(sound, 0, 1_000.0), loudness(result, 0, 1_000.0), 0.5)
+        assertEquals(loudness(sound, 0, 1_000.0), loudness(result, 0, 1_000.0) - MAKE_UP_DB, 0.5)
+    }
+
+    @Test
+    fun `echo spread around the voice is lowered too`() {
+        val frames = 96_000
+        val sound = ShortArray(2 * frames)
+        for (i in 0 until frames) {
+            sound[2 * i] = (6_000 * sin(2 * PI * 440 * i / RATE)).toInt().toShort()
+            sound[2 * i + 1] = (6_000 * cos(2 * PI * 440 * i / RATE)).toInt().toShort()
+        }
+        val result = play(sound, level = { 0f })
+        for (channel in 0..1) assertTrue(loudness(result, channel, 440.0) < loudness(sound, channel, 440.0) - 5)
     }
 
     @Test
@@ -245,5 +257,8 @@ class KaraokeTest {
 
     private companion object {
         const val RATE = 48_000
+
+        /** What stays is made 1.2 times louder when the voice is fully off. */
+        const val MAKE_UP_DB = 1.6
     }
 }

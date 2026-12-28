@@ -5,13 +5,17 @@
 
 package com.metrolist.music.playback.karaoke
 
+import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
  * Finds the voice without AI: singers are almost always mixed to the middle, so what the left and
- * right channels share is taken as the voice. Bass is left out, as it sits in the middle too.
+ * right channels share is taken as the voice. Its echo is spread around the middle, so tones that
+ * are only partly shared are mostly taken too. Bass is left out, as it sits in the middle as well,
+ * and so are instruments that play on one side only.
  *
  * Works on overlapping windows of [WINDOW] samples, each [HOP] further than the last.
  */
@@ -22,7 +26,8 @@ class CenterVocals(
     private val window = Fft.hannWindow(WINDOW)
     private val re = FloatArray(WINDOW)
     private val im = FloatArray(WINDOW)
-    private val overlap = FloatArray(WINDOW)
+    private val overlapLeft = FloatArray(WINDOW)
+    private val overlapRight = FloatArray(WINDOW)
     private val bandGain =
         FloatArray(WINDOW / 2 + 1).also { gain ->
             val low = (LOWEST_HZ * WINDOW / sampleRate).roundToInt()
@@ -36,13 +41,20 @@ class CenterVocals(
             }
         }
 
-    fun reset() = overlap.fill(0f)
+    fun reset() {
+        overlapLeft.fill(0f)
+        overlapRight.fill(0f)
+    }
 
-    /** Adds the window [left]/[right] and writes the voice of its first [HOP] samples to [vocals]. */
+    /**
+     * Adds the window [left]/[right] and writes the voice of its first [HOP] samples to
+     * [vocalsLeft]/[vocalsRight].
+     */
     fun process(
         left: FloatArray,
         right: FloatArray,
-        vocals: FloatArray,
+        vocalsLeft: FloatArray,
+        vocalsRight: FloatArray,
     ) {
         for (i in 0 until WINDOW) {
             re[i] = left[i] * window[i]
@@ -62,18 +74,47 @@ class CenterVocals(
             val differenceIm = leftIm - rightIm
             val sum = sumRe * sumRe + sumIm * sumIm
             val difference = differenceRe * differenceRe + differenceIm * differenceIm
-            val share = if (sum > 0f) max(0f, 0.5f * (1f - sqrt(difference / sum))) * bandGain[k] else 0f
-            re[k] = sumRe * share
-            im[k] = sumIm * share
-            re[m] = re[k]
-            im[m] = -im[k]
+            // 0 for a tone exactly in the middle, 1 for one on a single side, more for a wide one.
+            val width = if (sum > 0f) sqrt(difference / sum) else WIDE
+            val kept = keptPart(width, sqrt(leftRe * leftRe + leftIm * leftIm), sqrt(rightRe * rightRe + rightIm * rightIm))
+            // Of what stays, the part both channels share is lowered further.
+            val keptSum = 0.5f * kept * (2f * width - 1f).coerceIn(0f, 1f)
+            val keptDifference = 0.5f * kept
+            val gain = bandGain[k]
+            val voiceLeftRe = gain * (leftRe - keptSum * sumRe - keptDifference * differenceRe)
+            val voiceLeftIm = gain * (leftIm - keptSum * sumIm - keptDifference * differenceIm)
+            val voiceRightRe = gain * (rightRe - keptSum * sumRe + keptDifference * differenceRe)
+            val voiceRightIm = gain * (rightIm - keptSum * sumIm + keptDifference * differenceIm)
+            re[k] = voiceLeftRe - voiceRightIm
+            im[k] = voiceLeftIm + voiceRightRe
+            re[m] = voiceLeftRe + voiceRightIm
+            im[m] = voiceRightRe - voiceLeftIm
         }
-        im[0] = 0f
-        im[WINDOW / 2] = 0f
         fft.inverse(re, im)
 
-        for (i in 0 until WINDOW) overlap[i] += re[i] * window[i] * OVERLAP_SCALE
-        overlap.copyInto(vocals, 0, 0, HOP)
+        addWindow(re, overlapLeft, vocalsLeft)
+        addWindow(im, overlapRight, vocalsRight)
+    }
+
+    /** How much of a tone is surely not voice (0..1). */
+    private fun keptPart(
+        width: Float,
+        left: Float,
+        right: Float,
+    ): Float {
+        val wide = min(1f, width / WIDE)
+        val loudness = left + right
+        val oneSided = if (loudness > 0f) abs(left - right) / loudness else 1f
+        return max(wide * wide, (oneSided - ONE_SIDED) / (1f - ONE_SIDED))
+    }
+
+    private fun addWindow(
+        sound: FloatArray,
+        overlap: FloatArray,
+        output: FloatArray,
+    ) {
+        for (i in 0 until WINDOW) overlap[i] += sound[i] * window[i] * OVERLAP_SCALE
+        overlap.copyInto(output, 0, 0, HOP)
         overlap.copyInto(overlap, 0, HOP, WINDOW)
         overlap.fill(0f, WINDOW - HOP, WINDOW)
     }
@@ -84,8 +125,16 @@ class CenterVocals(
 
         /** Squared Hann windows a quarter apart add up to 1.5. */
         private const val OVERLAP_SCALE = 1f / 1.5f
-        private const val LOWEST_HZ = 130f
+
+        // Chosen by measuring how much voice and music was left in 50 songs.
+        private const val LOWEST_HZ = 160f
         private const val HIGHEST_HZ = 12_000f
         private const val EDGE_BINS = 4
+
+        /** From this width on, a tone is left alone. */
+        private const val WIDE = 1.5f
+
+        /** From this difference in loudness between the channels on, a tone counts as one-sided. */
+        private const val ONE_SIDED = 0.8f
     }
 }

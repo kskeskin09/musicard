@@ -49,7 +49,8 @@ class KaraokeAudioProcessor(
     private var tailPending = false
     private var tail: ByteBuffer? = null
 
-    private val center = FloatArray(HOP)
+    private val centerLeft = FloatArray(HOP)
+    private val centerRight = FloatArray(HOP)
     private val mixLeft = FloatArray(HOP)
     private val mixRight = FloatArray(HOP)
     private val vocalLeft = FloatArray(HOP)
@@ -219,7 +220,7 @@ class KaraokeAudioProcessor(
     ) {
         slideWindow(HOP)
         waiting = 0
-        centerVocals!!.process(left, right, center)
+        centerVocals!!.process(left, right, centerLeft, centerRight)
         val start = windowEnd - WINDOW
         if (start < given) return
 
@@ -236,8 +237,9 @@ class KaraokeAudioProcessor(
             val progress = (i + 1f) / HOP
             val removed = 1f - (level + (nextLevel - level) * progress)
             val share = if (mixTrack == null) 0f else trackShare + (nextShare - trackShare) * progress
-            val liveLeft = left[i] - removed * center[i]
-            val liveRight = right[i] - removed * center[i]
+            val makeUp = 1f + removed * MAKE_UP
+            val liveLeft = makeUp * (left[i] - removed * centerLeft[i])
+            val liveRight = makeUp * (right[i] - removed * centerRight[i])
             if (share == 0f) {
                 output.putSample(liveLeft)
                 output.putSample(liveRight)
@@ -327,6 +329,9 @@ class KaraokeAudioProcessor(
         /** Level changes are spread over a few hops, so they don't click. */
         const val MAX_STEP = 0.25f
         const val FADE_HOPS = 4
+
+        /** The estimate takes some music along with the voice; the rest is made this much louder. */
+        const val MAKE_UP = 0.2f
 
         const val MAX_OFFSET = 3_000
         const val MIN_LIKENESS = 0.9
