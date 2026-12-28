@@ -354,6 +354,28 @@ fun ContentSettings(
             it.state.collectAsStateWithLifecycle().value == KaraokeModel.State.Ready && it != karaokeMethod.model
         }
 
+    var showDeleteKaraokeModelsDialog by rememberSaveable { mutableStateOf(false) }
+    if (showDeleteKaraokeModelsDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteKaraokeModelsDialog = false },
+            title = { Text(stringResource(R.string.karaoke_delete_models_confirm)) },
+            text = {
+                Text(stringResource(R.string.karaoke_delete_models_confirm_desc, unusedKaraokeModels.sumOf { it.sizeMb }))
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        unusedKaraokeModels.forEach { it.delete(context) }
+                        showDeleteKaraokeModelsDialog = false
+                    },
+                ) { Text(stringResource(R.string.delete)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteKaraokeModelsDialog = false }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
+
     if (showKaraokeMethodDialog) {
         EnumDialog(
             onDismiss = { showKaraokeMethodDialog = false },
@@ -876,7 +898,7 @@ fun ContentSettings(
                         description = {
                             Text(stringResource(R.string.karaoke_delete_models_desc, unusedKaraokeModels.sumOf { it.sizeMb }))
                         },
-                        onClick = { unusedKaraokeModels.forEach { it.delete(context) } }
+                        onClick = { showDeleteKaraokeModelsDialog = true }
                     )
                 )
             } else {

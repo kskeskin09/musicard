@@ -18,4 +18,11 @@
     <string name="karaoke_method_failed">%1$s · download failed, choose it again to retry</string>
     <string name="karaoke_delete_models">Delete unused karaoke models</string>
     <string name="karaoke_delete_models_desc">Frees %1$d MB</string>
+    <string name="karaoke_problem_song">AI couldn\'t load this song. The simple method is used.</string>
+    <string name="karaoke_problem_too_long">This song is too long for AI. The simple method is used.</string>
+    <string name="karaoke_problem_storage">There isn\'t enough free storage for AI. The simple method is used.</string>
+    <string name="karaoke_problem_memory">There isn\'t enough free memory for AI right now. The simple method is used.</string>
+    <string name="karaoke_problem_model">The AI model didn\'t run on this phone. The simple method is used.</string>
+    <string name="karaoke_delete_models_confirm">Delete the karaoke models?</string>
+    <string name="karaoke_delete_models_confirm_desc">The models you aren\'t using are deleted. To use one again, you will have to download it again (%1$d MB).</string>
 </resources>

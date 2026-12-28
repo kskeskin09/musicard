@@ -12,6 +12,7 @@ import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.MediaExtractorCompat
 import androidx.media3.extractor.ExtractorsFactory
 import java.io.BufferedOutputStream
@@ -32,33 +33,31 @@ class SongDecoder(
         val frames: Int,
     )
 
-    /** Null if the song is too long. Blocking; [checkActive] throws to stop it. */
+    /** Null if the song is too long. Blocking; [onProgress] gets 0..1 and can throw to stop it. */
     fun decode(
         songId: String,
         target: File,
-        checkActive: () -> Unit,
+        onProgress: (Float) -> Unit,
     ): Result? {
-        val extractor = MediaExtractorCompat(extractors, songs)
+        // The player's data source finds songs by this key, which the extractor doesn't set.
+        val song = ResolvingDataSource.Factory(songs) { it.buildUpon().setKey(songId).build() }
+        val extractor = MediaExtractorCompat(extractors, song)
         var codec: MediaCodec? = null
         try {
-            // The song is looked up by this uri, which is its id.
             extractor.setDataSource(Uri.parse(songId), 0)
             val track =
                 (0 until extractor.trackCount).firstOrNull {
                     extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
                 } ?: throw IOException("No sound in $songId")
             val format = extractor.getTrackFormat(track)
-            if (format.containsKey(MediaFormat.KEY_DURATION) &&
-                format.getLong(MediaFormat.KEY_DURATION) > MAX_SECONDS * 1_000_000L
-            ) {
-                return null
-            }
+            val durationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) else 0L
+            if (durationUs > MAX_SECONDS * 1_000_000L) return null
             extractor.selectTrack(track)
             codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
             codec.configure(format, null, null, 0)
             codec.start()
             return BufferedOutputStream(target.outputStream(), OUTPUT_BUFFER).use {
-                write(extractor, codec, it, checkActive)
+                write(extractor, codec, it, durationUs, onProgress)
             }
         } finally {
             codec?.release()
@@ -70,7 +69,8 @@ class SongDecoder(
         extractor: MediaExtractorCompat,
         codec: MediaCodec,
         output: OutputStream,
-        checkActive: () -> Unit,
+        durationUs: Long,
+        onProgress: (Float) -> Unit,
     ): Result? {
         val info = MediaCodec.BufferInfo()
         var sampleRate = 0
@@ -78,7 +78,7 @@ class SongDecoder(
         var inputDone = false
         var waits = 0
         while (true) {
-            checkActive()
+            onProgress(if (durationUs > 0) (info.presentationTimeUs.toFloat() / durationUs).coerceIn(0f, 1f) else 0f)
             if (!inputDone) {
                 val index = codec.dequeueInputBuffer(TIMEOUT_US)
                 if (index >= 0) {
@@ -121,6 +121,8 @@ class SongDecoder(
             if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
         }
         if (frames == 0) throw IOException("The song is empty")
+        // Songs can come in parts while they aren't stored yet; a later try gets all of it.
+        if (frames * 1_000_000.0 / sampleRate < durationUs * MIN_SHARE) throw IOException("Only a part of the song was there")
         return Result(sampleRate, frames)
     }
 
@@ -153,6 +155,7 @@ class SongDecoder(
 
     private companion object {
         const val MAX_SECONDS = 15 * 60
+        const val MIN_SHARE = 0.95
         const val MAX_LEAD_US = 1_000_000L
         const val TIMEOUT_US = 5_000L
         const val MAX_WAITS = 200

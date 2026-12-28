@@ -308,33 +308,7 @@ fun PlayerBottomCard(
                 if (page == LyricsPage) Spacer(Modifier.width(8.dp))
             }
 
-            Box(
-                contentAlignment = Alignment.CenterEnd,
-                modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
-            ) {
-                val provider = currentLyrics?.provider
-                if (
-                    pagerState.currentPage == LyricsPage && fullyOpen &&
-                    provider != null && provider != "Unknown"
-                ) {
-                    // Where the lyrics come from; tap to pick another source.
-                    Text(
-                        text = provider,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = contentColor.copy(alpha = 0.85f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier =
-                            Modifier
-                                .widthIn(max = 140.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(contentColor.copy(alpha = 0.12f))
-                                .clickable { showSourceDialog = true }
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                    )
-                }
-            }
+            Spacer(Modifier.weight(1f))
 
             // Both pages have the same number of buttons, so these stay in place and only change.
             Crossfade(targetState = pagerState.currentPage, label = "cardActions") { page ->
@@ -350,6 +324,39 @@ fun PlayerBottomCard(
                     )
                 }
             }
+        }
+
+        // Where the opened lyrics come from; tap to pick another source. On its own line under the
+        // buttons, as next to them there is only room for a few letters.
+        val opening by remember { derivedStateOf { latestExpandFraction() > 0f } }
+        val provider = currentLyrics?.provider
+        if (opening && pagerState.currentPage == LyricsPage && provider != null && provider != "Unknown") {
+            Text(
+                text = provider,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = contentColor.copy(alpha = 0.85f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier =
+                    Modifier
+                        .align(Alignment.End)
+                        // Comes with the opening card, and hides with the row above.
+                        .layout { measurable, constraints ->
+                            val shown = expandFraction().coerceIn(0f, 1f) * headerAlpha().coerceIn(0f, 1f)
+                            val placeable = measurable.measure(constraints)
+                            layout(placeable.width, (placeable.height * shown).roundToInt()) { placeable.place(0, 0) }
+                        }.graphicsLayer {
+                            val a = (expandFraction() * 2f - 1f).coerceIn(0f, 1f) * headerAlpha()
+                            alpha = a
+                            if (a == 0f) translationY = -100_000f
+                        }.padding(end = 16.dp, top = 4.dp, bottom = 2.dp)
+                        .widthIn(max = 220.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(contentColor.copy(alpha = 0.12f))
+                        .clickable { showSourceDialog = true }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+            )
         }
 
         // The vocal slider slides open over the small lyrics. Opened, it is above the progress bar
