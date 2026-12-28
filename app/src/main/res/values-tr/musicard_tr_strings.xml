@@ -187,6 +187,10 @@
     <string name="karaoke_problem_model">Yapay zeka modeli bu telefonda çalışmadı. Basit yöntem kullanılıyor.</string>
     <string name="karaoke_delete_models_confirm">Karaoke modelleri silinsin mi?</string>
     <string name="karaoke_delete_models_confirm_desc">Kullanmadığın modeller silinir. Yeniden kullanmak istersen tekrar indirmen gerekir (%1$d MB).</string>
+    <string name="tempo_mobile_data">Mobil veride tempo ölç</string>
+    <string name="tempo_mobile_data_desc">Tempo shuffle, temposunu bilmediği şarkıları ölçer, şarkı başına yaklaşık 250 KB harcar. Kapalıyken bunu sadece Wi-Fi\'da yapar</string>
+    <string name="tempo_songs_ahead">Önden ölçülecek şarkı</string>
+    <string name="tempo_songs_ahead_desc">Tempo shuffle sıradaki %1$d şarkıyı ölçer. Sayı arttıkça tempolu geçişler ve veri kullanımı artar</string>
     <string name="tempo_shuffle">Tempoya göre karıştır</string>
     <string name="tempo_shuffle_on">Tempo shuffle</string>
     <string name="next_change_checking">Sıradaki geçiş: tempo ölçülüyor…</string>

@@ -26,10 +26,11 @@ import timber.log.Timber
 
 /**
  * Tempo shuffle: sorts the songs still to come so that as many as possible fit the tempo of the
- * one before them. Tempos that aren't known yet are looked up while music plays, and the queue is
- * sorted again as they come in.
+ * one before them. Tempos that aren't known yet are looked up one song at a time, for a limited
+ * number of songs ahead, and the queue is sorted again as they come in.
  *
  * @param loadStart fetches the first part of a song in a light quality. Blocking.
+ * @param songsAhead how many of the songs to come should have a known tempo
  * @param mayFetch whether [loadStart] may be used right now; stored songs are always looked at
  * @param isPinned songs the user put next themselves; they stay where they are
  * @param isSuggestion songs that only play after the queue's own songs
@@ -41,6 +42,7 @@ class TempoShuffler(
     private val beats: SongBeatReader,
     private val tempos: SongTempos,
     private val loadStart: (mediaId: String) -> ByteArray,
+    private val songsAhead: () -> Int,
     private val mayFetch: () -> Boolean,
     private val isPinned: (mediaId: String) -> Boolean,
     private val isSuggestion: (mediaId: String) -> Boolean,
@@ -56,11 +58,13 @@ class TempoShuffler(
     /** Songs that are not on the phone, so their tempo has to wait until fetching is allowed. */
     private val notStored = HashSet<String>()
 
+    /** Call when the mode is turned on; nothing is looked at before. */
     fun start() {
         sorted = emptyMap()
         failed.clear()
         notStored.clear()
-        refresh()
+        job?.cancel()
+        job = scope.launch { run() }
     }
 
     fun stop() {
@@ -92,16 +96,20 @@ class TempoShuffler(
         sort()
 
         var lookedUp = 0
+        var found = 0
         while (player().currentMediaItem?.mediaId == songId) {
+            val songs = upcoming().take(MAX_SORTED)
+            val settled = songs.count { tempos.get(it.mediaId, Part.BEGINNING) != null || it.mediaId in failed }
+            if (!shouldMeasureMore(settled, found, songsAhead())) break
             val unknown =
-                upcoming()
-                    .take(MAX_SORTED)
+                songs
                     .firstOrNull {
                         tempos.get(it.mediaId, Part.BEGINNING) == null && it.mediaId !in failed &&
                             (mayFetch() || it.mediaId !in notStored)
                     }
                     ?: break
             lookUp(unknown.mediaId)
+            if (tempos.get(unknown.mediaId, Part.BEGINNING) != null) found++
             // Every sort may change the visible queue, so do it often only until a fitting song is next.
             if (++lookedUp % SORT_EVERY == 0 || !nextFits()) sort()
             if (unknown.mediaId !in notStored) delay(LOOKUP_PAUSE_MS)
@@ -241,3 +249,16 @@ class TempoShuffler(
         const val MAX_SORTED = 300
     }
 }
+
+/**
+ * Songs that fit nothing gather at the end of the queue. So that they can't use up the whole
+ * number, at least one new song is measured during every song.
+ *
+ * @param settled songs to come that need no measuring anymore
+ * @param found songs measured since the playing song started
+ */
+internal fun shouldMeasureMore(
+    settled: Int,
+    found: Int,
+    songsAhead: Int,
+): Boolean = settled < songsAhead || found < 1

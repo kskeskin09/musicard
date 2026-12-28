@@ -196,6 +196,11 @@ val PersistentShuffleAcrossQueuesKey = booleanPreferencesKey("persistentShuffleA
 val RememberShuffleAndRepeatKey = booleanPreferencesKey("rememberShuffleAndRepeat")
 val ShuffleModeKey = booleanPreferencesKey("shuffleMode")
 val TempoShuffleKey = booleanPreferencesKey("tempoShuffle")
+val TempoShuffleMobileDataKey = booleanPreferencesKey("tempoShuffleMobileData")
+
+/** How many of the songs to come tempo shuffle measures ahead. */
+val TempoShuffleAheadKey = intPreferencesKey("tempoShuffleAhead")
+const val TEMPO_SHUFFLE_AHEAD_DEFAULT = 30
 val SkipSilenceKey = booleanPreferencesKey("skipSilence")
 val SkipSilenceInstantKey = booleanPreferencesKey("skipSilenceInstant")
 val AudioNormalizationKey = booleanPreferencesKey("audioNormalization")

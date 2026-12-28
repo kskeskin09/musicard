@@ -169,6 +169,10 @@
     <string name="playlist_position_beginning_desc">Newly added songs appear before existing songs</string>
     <string name="playlist_position_end">End of playlist</string>
     <string name="playlist_position_end_desc">Newly added songs appear after existing songs</string>
+    <string name="tempo_mobile_data">Measure tempo on mobile data</string>
+    <string name="tempo_mobile_data_desc">Tempo shuffle measures songs it doesn\'t know yet, about 250 KB per song. When off, it only does this on Wi-Fi</string>
+    <string name="tempo_songs_ahead">Songs measured ahead</string>
+    <string name="tempo_songs_ahead_desc">Tempo shuffle measures the next %1$d songs. More songs means more tempo blends and more data</string>
     <string name="skip_silence_desc">Fast-forward through silent parts of songs</string>
     <string name="skip_silence_instant">Instantly skip silence</string>
     <string name="skip_silence_instant_desc">Jump ahead during silent moments instead of speeding up playback</string>

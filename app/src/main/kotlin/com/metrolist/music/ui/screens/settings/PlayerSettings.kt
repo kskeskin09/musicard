@@ -63,6 +63,9 @@ import com.metrolist.music.constants.ShufflePlaylistFirstKey
 import com.metrolist.music.constants.SimilarContent
 import com.metrolist.music.constants.SkipSilenceInstantKey
 import com.metrolist.music.constants.SkipSilenceKey
+import com.metrolist.music.constants.TEMPO_SHUFFLE_AHEAD_DEFAULT
+import com.metrolist.music.constants.TempoShuffleAheadKey
+import com.metrolist.music.constants.TempoShuffleMobileDataKey
 import com.metrolist.music.constants.StopMusicOnTaskClearKey
 import com.metrolist.music.constants.VarispeedKey
 import com.metrolist.music.ui.component.DefaultDialog
@@ -85,6 +88,7 @@ import com.metrolist.music.ui.component.encodeDayTimes
 import com.metrolist.music.constants.SleepTimerFadeOutKey
 import com.metrolist.music.constants.SleepTimerStopAfterCurrentSongKey
 import com.metrolist.music.ui.utils.getLoudnessLevelLabel
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -110,6 +114,14 @@ fun PlayerSettings(
     val (persistentQueue, onPersistentQueueChange) = rememberPreference(
         PersistentQueueKey,
         defaultValue = true
+    )
+    val (tempoMobileData, onTempoMobileDataChange) = rememberPreference(
+        TempoShuffleMobileDataKey,
+        defaultValue = true
+    )
+    val (tempoSongsAhead, onTempoSongsAheadChange) = rememberPreference(
+        TempoShuffleAheadKey,
+        defaultValue = TEMPO_SHUFFLE_AHEAD_DEFAULT
     )
     val (skipSilence, onSkipSilenceChange) = rememberPreference(
         SkipSilenceKey,
@@ -353,6 +365,42 @@ fun PlayerSettings(
                         onClick = { onCrossfadeGaplessChange(!crossfadeGapless) }
                     ))
                 }
+                add(Material3SettingsItem(
+                    icon = painterResource(R.drawable.player_shuffle_tempo),
+                    title = { Text(stringResource(R.string.tempo_mobile_data)) },
+                    description = { Text(stringResource(R.string.tempo_mobile_data_desc)) },
+                    trailingContent = {
+                        Switch(
+                            checked = tempoMobileData,
+                            onCheckedChange = onTempoMobileDataChange,
+                            thumbContent = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (tempoMobileData) R.drawable.check else R.drawable.close
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                                )
+                            }
+                        )
+                    },
+                    onClick = { onTempoMobileDataChange(!tempoMobileData) }
+                ))
+                add(Material3SettingsItem(
+                    icon = painterResource(R.drawable.speed),
+                    title = { Text(stringResource(R.string.tempo_songs_ahead)) },
+                    description = {
+                        Column {
+                            Text(stringResource(R.string.tempo_songs_ahead_desc, tempoSongsAhead))
+                            StyledSlider(
+                                value = tempoSongsAhead.toFloat(),
+                                onValueChange = { onTempoSongsAheadChange((it / 10).roundToInt() * 10) },
+                                valueRange = 10f..100f,
+                                steps = 8
+                            )
+                        }
+                    }
+                ))
                 add(Material3SettingsItem(
                     icon = painterResource(R.drawable.fast_forward),
                     title = { Text(stringResource(R.string.skip_silence)) },
