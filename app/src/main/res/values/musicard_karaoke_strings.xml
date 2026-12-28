@@ -2,7 +2,6 @@
 <resources>
     <string name="karaoke">Karaoke</string>
     <string name="karaoke_vocals">Vocals</string>
-    <string name="karaoke_percent">%1$d%%</string>
     <string name="karaoke_downloading">Downloading the AI model: %1$d%%. The simple method is used until then.</string>
     <string name="karaoke_model_missing">The AI model isn\'t downloaded. Choose it again in Settings; the simple method is used until then.</string>
     <string name="karaoke_preparing">AI is preparing the song: %1$d%%</string>

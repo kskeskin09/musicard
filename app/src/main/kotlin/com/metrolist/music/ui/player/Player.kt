@@ -1028,12 +1028,8 @@ fun BottomSheetPlayer(
     // is one continuous movement.
     var cardExpand by remember { mutableFloatStateOf(0f) }
     var cardOpen by remember { mutableStateOf(false) }
-    // Room the vocal slider takes above the progress bar while karaoke is on. The places below are
-    // measured only while the card is closed, so this is kept apart and added to them.
-    var vocalSliderPx by remember { mutableFloatStateOf(0f) }
     // Distance from the card's top to the top of the screen, i.e. the drag that fully opens it.
-    var cardTravelBasePx by remember { mutableFloatStateOf(1f) }
-    val cardTravelPx = { cardTravelBasePx + vocalSliderPx }
+    var cardTravelPx by remember { mutableFloatStateOf(1f) }
     var cardPage by remember { mutableIntStateOf(LyricsPage) }
     val cardExpandScope = rememberCoroutineScope()
     // Kept at 1: the full queue sheet is no longer opened from the card.
@@ -1069,7 +1065,7 @@ fun BottomSheetPlayer(
     }
     val onCardDrag: (Int, Float) -> Unit = { _, deltaPx ->
         cardExpandJob?.cancel()
-        cardExpand = (cardExpand - deltaPx / cardTravelPx()).coerceIn(0f, 1f)
+        cardExpand = (cardExpand - deltaPx / cardTravelPx).coerceIn(0f, 1f)
     }
     val onCardDragEnd: (Int, Float) -> Unit = { page, velocity ->
         val open =
@@ -2375,16 +2371,12 @@ fun BottomSheetPlayer(
                 // lyrics (bottom panel). Measured only while the card is closed.
                 var boxBottomPx by remember { mutableFloatStateOf(0f) }
                 var boxTopPx by remember { mutableFloatStateOf(0f) }
-                var cardTopBasePx by remember { mutableFloatStateOf(0f) }
-                val cardTopPx by remember {
-                    derivedStateOf { if (cardTopBasePx > 0f) cardTopBasePx + vocalSliderPx else 0f }
-                }
+                var cardTopPx by remember { mutableFloatStateOf(0f) }
                 val thumbnailCarousel = remember { ThumbnailCarousel() }
                 var playbackTopPx by remember { mutableFloatStateOf(0f) }
-                var playbackBasePx by remember { mutableFloatStateOf(0f) }
-                val playbackHeightPx by remember {
-                    derivedStateOf { if (playbackBasePx > 0f) playbackBasePx + vocalSliderPx else 0f }
-                }
+                var playbackHeightPx by remember { mutableFloatStateOf(0f) }
+                // Room the vocal slider takes over the opened lyrics, above the progress bar.
+                var vocalSliderPx by remember { mutableFloatStateOf(0f) }
                 // Art and title row at rest (measured while the card is closed). While the card opens
                 // they shrink and move to the header of the full-screen lyrics (48 dp art at the
                 // player margin under the status bar, title next to it).
@@ -2638,7 +2630,7 @@ fun BottomSheetPlayer(
                                     .onGloballyPositioned {
                                         if (cardExpand == 0f) {
                                             playbackTopPx = it.positionInRoot().y
-                                            playbackBasePx = it.size.height - vocalSliderPx
+                                            playbackHeightPx = it.size.height.toFloat()
                                         }
                                     }.graphicsLayer {
                                         translationY = cardExpand * playbackTravelPx()
@@ -2649,13 +2641,22 @@ fun BottomSheetPlayer(
                                         if (cardControlsAlpha == 0f) translationY += OffscreenOffsetPx
                                     },
                         ) {
+                            // Over the opened lyrics. It lies above the controls without moving
+                            // them; with the small card, the slider is in the card instead.
                             val isKaraokeOn by Karaoke.isOn.collectAsStateWithLifecycle()
                             KaraokePanel(
-                                visible = isKaraokeOn && cardPage == LyricsPage,
+                                visible = isKaraokeOn && cardPage == LyricsPage && cardExpand > 0f,
                                 songId = mediaMetadata?.id,
                                 contentColor = TextBackgroundColor,
-                                onHeightChange = { vocalSliderPx = it },
-                                modifier = Modifier.padding(horizontal = PlayerHorizontalPadding + 4.dp),
+                                modifier =
+                                    Modifier
+                                        .layout { measurable, constraints ->
+                                            val placeable = measurable.measure(constraints)
+                                            vocalSliderPx = placeable.height.toFloat()
+                                            layout(placeable.width, 0) { placeable.place(0, -placeable.height) }
+                                        }.graphicsLayer { alpha = ((cardExpand - 0.5f) * 2f).coerceIn(0f, 1f) }
+                                        .padding(horizontal = PlayerHorizontalPadding + 4.dp),
+                                onGone = { vocalSliderPx = 0f },
                             )
                             mediaMetadata?.let { playbackControlsContent(it) }
                         }
@@ -2665,7 +2666,7 @@ fun BottomSheetPlayer(
                                 .height(16.dp)
                                 .onGloballyPositioned {
                                     // Where the lyrics / up next card starts (it follows this gap).
-                                    if (cardExpand == 0f) cardTopBasePx = it.positionInRoot().y + it.size.height - vocalSliderPx
+                                    if (cardExpand == 0f) cardTopPx = it.positionInRoot().y + it.size.height
                                 },
                         )
 
@@ -2702,10 +2703,9 @@ fun BottomSheetPlayer(
                             onOpenFullLyrics = { openCardFull(LyricsPage) },
                             onPageChanged = { cardPage = it },
                             expandFraction = { cardExpand },
-                            // Without the vocal slider: the current line must not move when it comes or goes.
-                            openBottomPadding = with(density) { (playbackBasePx + navBottomPx).toDp() } + 24.dp,
+                            openBottomPadding = with(density) { (playbackHeightPx + navBottomPx).toDp() } + 24.dp,
                             openBottomCoverPx = {
-                                val controlsPx = playbackHeightPx + navBottomPx + with(density) { 12.dp.toPx() }
+                                val controlsPx = playbackHeightPx + vocalSliderPx + navBottomPx + with(density) { 12.dp.toPx() }
                                 cardExpand * lerp(navBottomPx, controlsPx, cardControlsAlpha)
                             },
                             onPullDownClose = closeCardFull,
@@ -2752,9 +2752,7 @@ fun BottomSheetPlayer(
                                     .weight(1f)
                                     .padding(horizontal = 12.dp)
                                     .onGloballyPositioned {
-                                        if (cardExpand == 0f) {
-                                            cardTravelBasePx = (it.positionInRoot().y - vocalSliderPx).coerceAtLeast(1f)
-                                        }
+                                        if (cardExpand == 0f) cardTravelPx = it.positionInRoot().y.coerceAtLeast(1f)
                                     }
                                     // Dragging up opens the card. Detected here, outside the growing card,
                                     // so the finger's movement is measured against a fixed frame.
@@ -2775,7 +2773,7 @@ fun BottomSheetPlayer(
                                     // to the side edges, staying anchored at the bottom.
                                     .layout { measurable, constraints ->
                                         val fraction = cardExpand
-                                        val extraTop = (cardTravelPx() * fraction).roundToInt()
+                                        val extraTop = (cardTravelPx * fraction).roundToInt()
                                         val extraSide = (12.dp.toPx() * fraction).roundToInt()
                                         val width = constraints.maxWidth + extraSide * 2
                                         val height = constraints.maxHeight + extraTop

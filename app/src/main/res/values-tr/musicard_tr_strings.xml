@@ -164,7 +164,6 @@
     <string name="queue_radio_title">%1$s Radio Mix</string>
     <string name="karaoke">Karaoke</string>
     <string name="karaoke_vocals">Vokal</string>
-    <string name="karaoke_percent">%%%1$d</string>
     <string name="karaoke_downloading">Yapay zeka modeli iniyor: %%%1$d. O zamana kadar basit yöntem kullanılır.</string>
     <string name="karaoke_model_missing">Yapay zeka modeli inmemiş. Ayarlardan yeniden seç; o zamana kadar basit yöntem kullanılır.</string>
     <string name="karaoke_preparing">Yapay zeka şarkıyı hazırlıyor: %%%1$d</string>

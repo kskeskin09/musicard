@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -33,7 +32,6 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.metrolist.music.LocalDatabase
@@ -131,21 +129,22 @@ internal fun LyricsActions(
 }
 
 /**
- * Slider for how much of the voice stays, and what the AI model is doing. Grows and shrinks as it
- * comes and goes, and tells how much height it takes each time.
+ * Slider for how much of the voice stays, from none on the left to the normal song on the right,
+ * and what the AI model is doing. It slides open and closed as it comes and goes.
  */
 @Composable
 internal fun KaraokePanel(
     visible: Boolean,
     songId: String?,
     contentColor: Color,
-    onHeightChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    // Called once it is fully closed.
+    onGone: () -> Unit = {},
 ) {
     val shown by animateFloatAsState(if (visible) 1f else 0f, label = "karaokePanel")
     val isShown by remember { derivedStateOf { shown > 0f } }
     if (!isShown && !visible) {
-        SideEffect { onHeightChange(0f) }
+        SideEffect(onGone)
         return
     }
     // Only this slider changes the level, so a level stored a moment ago can't pull it back.
@@ -158,10 +157,8 @@ internal fun KaraokePanel(
             .layout { measurable, constraints ->
                 val placeable = measurable.measure(constraints)
                 val height = (placeable.height * shown).roundToInt()
-                onHeightChange(height.toFloat())
-                layout(placeable.width, height) { placeable.place(0, 0) }
-            }.graphicsLayer { alpha = shown }
-            .padding(top = 12.dp),
+                layout(placeable.width, height) { placeable.place(0, height - placeable.height) }
+            }.graphicsLayer { alpha = shown },
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -176,9 +173,10 @@ internal fun KaraokePanel(
             StyledSlider(
                 value = level,
                 onValueChange = {
-                    level = it
+                    // Close to an end counts as the end: no voice at all, or the normal song.
+                    level = if (it < END_SNAP) 0f else if (it > 1f - END_SNAP) 1f else it
                     // Heard while dragging; stored once the finger is lifted.
-                    Karaoke.vocalLevel = it
+                    Karaoke.vocalLevel = level
                 },
                 onValueChangeFinished = { onSavedLevelChange(level) },
                 colors =
@@ -188,13 +186,6 @@ internal fun KaraokePanel(
                         inactiveTrackColor = contentColor.copy(alpha = 0.25f),
                     ),
                 modifier = Modifier.weight(1f).height(32.dp),
-            )
-            Text(
-                text = stringResource(R.string.karaoke_percent, (level * 100).roundToInt()),
-                style = MaterialTheme.typography.labelMedium,
-                color = contentColor,
-                textAlign = TextAlign.End,
-                modifier = Modifier.widthIn(min = 38.dp),
             )
         }
         karaokeStatus(songId)?.let {
@@ -225,3 +216,5 @@ private fun karaokeStatus(songId: String?): String? {
                 ?.let { stringResource(R.string.karaoke_preparing, (it.progress * 100).toInt()) }
     }
 }
+
+private const val END_SNAP = 0.03f

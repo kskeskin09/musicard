@@ -81,6 +81,7 @@ import com.metrolist.music.ui.utils.fadingEdge
 import com.metrolist.music.extensions.metadata
 import com.metrolist.music.extensions.toggleRepeatMode
 import com.metrolist.music.models.MediaMetadata
+import com.metrolist.music.playback.karaoke.Karaoke
 import kotlinx.coroutines.launch
 import com.metrolist.music.lyrics.WordTimestamp
 import androidx.compose.runtime.mutableStateOf
@@ -96,6 +97,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.animation.animateColorAsState
 import com.metrolist.music.utils.rememberPreference
 import com.metrolist.music.utils.dataStore
@@ -335,6 +337,25 @@ fun PlayerBottomCard(
                 }
             }
         }
+
+        // The vocal slider slides open over the small lyrics. Opened, it is above the progress bar
+        // instead (see Player.kt), so its place here closes while the card opens.
+        val isKaraokeOn by Karaoke.isOn.collectAsStateWithLifecycle()
+        KaraokePanel(
+            visible = isKaraokeOn && pagerState.currentPage == LyricsPage && expandFraction() < 1f,
+            songId = mediaMetadata?.id,
+            contentColor = contentColor,
+            modifier =
+                Modifier
+                    .clipToBounds()
+                    .layout { measurable, constraints ->
+                        val closed = 1f - expandFraction().coerceIn(0f, 1f)
+                        val placeable = measurable.measure(constraints)
+                        val height = (placeable.height * closed).roundToInt()
+                        layout(placeable.width, height) { placeable.place(0, height - placeable.height) }
+                    }.graphicsLayer { alpha = (1f - expandFraction() * 2f).coerceIn(0f, 1f) }
+                    .padding(horizontal = 24.dp),
+        )
 
         val pullDownConnection = rememberPullDownToClose(enabled = { expandFraction() >= 1f }, onClose = onPullDownClose)
         // The Up next list's bottom edge follows the Edge effect setting (Blackout, Blur or
