@@ -2705,6 +2705,7 @@ fun BottomSheetPlayer(
                             onOpenFullLyrics = { openCardFull(LyricsPage) },
                             onPageChanged = { cardPage = it },
                             expandFraction = { cardExpand },
+                            openTravelPx = { cardTravelPx },
                             openBottomPadding = with(density) { (playbackHeightPx + navBottomPx).toDp() } + 24.dp,
                             openBottomCoverPx = {
                                 val controlsPx = playbackHeightPx + vocalSliderPx + navBottomPx + with(density) { 12.dp.toPx() }

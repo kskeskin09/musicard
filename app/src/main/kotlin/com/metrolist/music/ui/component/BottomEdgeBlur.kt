@@ -35,13 +35,15 @@ import androidx.compose.ui.unit.dp
 fun Modifier.bottomEdgeBlur(
     enabled: Boolean,
     startFromBottomPx: () -> Float,
+    // While true the soft start uses half the levels, which is much cheaper on every frame.
+    moving: () -> Boolean = { false },
 ): Modifier =
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
         this
     } else {
         // Always the same modifier, so switching the setting never drops layers while they are
         // still being drawn; when off it only draws the content.
-        composed { bottomEdgeBlurImpl(enabled, startFromBottomPx) }
+        composed { bottomEdgeBlurImpl(enabled, startFromBottomPx, moving) }
     }
 
 // Set once drawing the blur fails on a device, so the app keeps working without it.
@@ -58,6 +60,7 @@ private val BlurRamp = 64.dp
 private fun Modifier.bottomEdgeBlurImpl(
     enabled: Boolean,
     startFromBottomPx: () -> Float,
+    moving: () -> Boolean,
 ): Modifier {
     val sharp = rememberGraphicsLayer()
     // One layer per blurred level of the soft start (the last one is the full blur).
@@ -86,20 +89,21 @@ private fun Modifier.bottomEdgeBlurImpl(
             // into its neighbours over one step on each side. The fades always add up to one and
             // are added together (Plus), so the blur grows smoothly instead of in visible bands.
             val ramp = BlurRamp.toPx().coerceAtMost(height)
-            val stepHeight = ramp / BlurSteps
+            val levels = if (moving()) BlurSteps / 2 else BlurSteps
+            val stepHeight = ramp / levels
             val canvas = drawContext.canvas
             val plus = Paint().apply { blendMode = BlendMode.Plus }
             canvas.saveLayer(Rect(0f, top, width, size.height), Paint())
-            for (k in 0..BlurSteps) {
+            for (k in 0..levels) {
                 val peak = k * stepHeight
                 val from = if (k == 0) 0f else peak - stepHeight
-                val to = if (k == BlurSteps) height else peak + stepHeight
+                val to = if (k == levels) height else peak + stepHeight
                 if (to - from < 0.5f) continue
                 canvas.saveLayer(Rect(0f, top + from, width, top + to), plus)
                 if (k == 0) {
                     drawLayer(sharp)
                 } else {
-                    val radius = maxRadius * k / BlurSteps
+                    val radius = maxRadius * k / levels
                     // The layer holds the band plus a margin, so the blur reads the content
                     // around it; mirrored at the screen's edge instead of stretching its last
                     // pixel row, which flickered as rows scrolled past.
@@ -117,7 +121,7 @@ private fun Modifier.bottomEdgeBlurImpl(
                 val stops =
                     when (k) {
                         0 -> arrayOf(0f to Color.Black, 1f to Color.Transparent)
-                        BlurSteps -> arrayOf(0f to Color.Transparent, peakAt to Color.Black, 1f to Color.Black)
+                        levels -> arrayOf(0f to Color.Transparent, peakAt to Color.Black, 1f to Color.Black)
                         else -> arrayOf(0f to Color.Transparent, peakAt to Color.Black, 1f to Color.Transparent)
                     }
                 // The mask reaches 2 px past the level on both sides (the gradient keeps its end

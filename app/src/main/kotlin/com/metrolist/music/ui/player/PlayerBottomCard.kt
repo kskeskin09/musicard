@@ -203,6 +203,8 @@ fun PlayerBottomCard(
     onPageChanged: (Int) -> Unit = {},
     // How far the card is opened toward full screen (0..1); its corners straighten out with it.
     expandFraction: () -> Float = { 0f },
+    // Distance (px) the card's top travels up while it opens.
+    openTravelPx: () -> Float = { 0f },
     // Room kept free at the bottom of the fully opened card for the playback controls.
     openBottomPadding: Dp = 0.dp,
     // Height (px) at the bottom of the opened card covered by the controls panel; the lyrics and
@@ -250,6 +252,7 @@ fun PlayerBottomCard(
         }
     }
     val coroutineScope = rememberCoroutineScope()
+    val density = LocalDensity.current
     // The opening is read only while measuring and drawing: reading it here would rebuild the whole
     // card (both pages, every row) on every frame of the drag.
     val latestExpandFraction by rememberUpdatedState(expandFraction)
@@ -390,6 +393,19 @@ fun PlayerBottomCard(
             // Tapping the lyrics or swiping up on either page opens its full-screen view.
             // Dragging the card up is handled by the player around the card, which stays put
             // while the card grows (see BottomSheetPlayer).
+            val pageVisible by remember(page) {
+                derivedStateOf { page == pagerState.settledPage || pagerState.isScrollInProgress }
+            }
+            // The lyrics skip the way in between while they are out of sight: they stay as they
+            // are until the card has fully opened or closed.
+            val settledFraction = remember { floatArrayOf(0f) }
+            val lyricsFraction by remember {
+                derivedStateOf {
+                    val at = latestExpandFraction()
+                    if (at <= 0f || at >= 1f) settledFraction[0] = at
+                    if (pageVisible) at else settledFraction[0]
+                }
+            }
             val cardBottomFadePx = with(LocalDensity.current) { CardBottomFade.toPx() }
             val pageModifier =
                 Modifier
@@ -401,7 +417,8 @@ fun PlayerBottomCard(
                         // Not for the page that is out of sight.
                         enabled =
                             pageEdge == com.metrolist.music.constants.MiniPlayerEdgeEffect.BLUR &&
-                                (page == pagerState.settledPage || pagerState.isScrollInProgress),
+                                pageVisible,
+                        moving = { latestExpandFraction().let { it > 0f && it < 1f } },
                         startFromBottomPx = { openBottomCoverPx() + cardBottomFadePx },
                     ).graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
                     .drawWithContent {
@@ -439,7 +456,7 @@ fun PlayerBottomCard(
                             positionProvider = positionProvider,
                             compactColor = contentColor,
                             isPlaying = isPlaying,
-                            expandFraction = expandFraction,
+                            expandFraction = { lyricsFraction },
                             openBottomPadding = openBottomPadding,
                             followState = followState,
                         )
@@ -453,6 +470,11 @@ fun PlayerBottomCard(
                             isListenTogetherGuest = isListenTogetherGuest,
                             expandFraction = expandFraction,
                             openBottomPadding = openBottomPadding,
+                            // The card's header takes part of the way it opens.
+                            openGrowthPx = {
+                                with(density) { openTravelPx() - (statusTop + OpenHeaderHeight).toPx() }
+                                    .coerceAtLeast(0f)
+                            },
                             onSongMoreClick = onQueueSongMoreClick,
                         )
                         TouchShieldUnderControls(openBottomCoverPx)
@@ -616,6 +638,8 @@ private fun UpNextList(
     isListenTogetherGuest: Boolean,
     expandFraction: () -> Float,
     openBottomPadding: Dp,
+    // How much taller (px) this list is in the opened card than in the small one.
+    openGrowthPx: () -> Float = { 0f },
     onSongMoreClick: (androidx.media3.common.Timeline.Window) -> Unit = {},
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
@@ -751,12 +775,29 @@ private fun UpNextList(
     }
 
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val openness = remember { { latestExpandFraction().coerceIn(0f, 1f) } }
+    val latestGrowth by rememberUpdatedState(openGrowthPx)
+    // The songs that come into view while the card opens are prepared beforehand, one per frame
+    // once the player has settled. Opening then only uncovers them instead of building them.
+    var preparedRows by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        delay(PrepareRowsAfterMillis)
+        while (preparedRows < MaxPreparedRows) {
+            androidx.compose.runtime.withFrameNanos { }
+            preparedRows++
+        }
+    }
+    val upcomingCount by rememberUpdatedState(shown.size - nextIndex)
+    // Whether the list was measured at its opened height, see below.
+    val prepared = remember { booleanArrayOf(false) }
     val listPadding =
         remember(navBottom, openBottomPadding) {
             CardListPadding(
                 side = 8.dp,
                 top = { 4.dp },
-                bottom = { lerp(12.dp + navBottom, openBottomPadding, latestExpandFraction().coerceIn(0f, 1f)) },
+                bottom = {
+                    if (prepared[0]) openBottomPadding else lerp(12.dp + navBottom, openBottomPadding, openness())
+                },
             )
         }
     LazyColumn(
@@ -765,7 +806,23 @@ private fun UpNextList(
         userScrollEnabled = upNextOpen,
         contentPadding = listPadding,
         verticalArrangement = Arrangement.spacedBy(2.dp),
-        modifier = Modifier.fillMaxSize(),
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .clipToBounds()
+                .layout { measurable, constraints ->
+                    val height = constraints.maxHeight
+                    val openHeight = height + (latestGrowth() * (1f - openness())).roundToInt()
+                    val rowHeight = UpNextRowHeight.toPx()
+                    // With too few songs left to fill the opened list, the songs before them move
+                    // in from above as it grows, so its height has to follow the card.
+                    val fills = upcomingCount * rowHeight + openBottomPadding.toPx() >= openHeight
+                    prepared[0] = fills
+                    val listHeight =
+                        if (fills) minOf(openHeight, height + (preparedRows * rowHeight).roundToInt()) else height
+                    val placeable = measurable.measure(constraints.copy(minHeight = listHeight, maxHeight = listHeight))
+                    layout(placeable.width, height) { placeable.place(0, 0) }
+                },
     ) {
         itemsIndexed(
             items = displayed,
@@ -796,6 +853,7 @@ private fun UpNextList(
                 enabled = !isListenTogetherGuest && !isCurrent,
                 isCurrent = isCurrent,
                 isPlaying = isPlaying,
+                openness = openness,
                 played = hasCurrent && index < nextIndex - 1,
                 dragging = isDragging,
                 dragModifier =
@@ -949,6 +1007,25 @@ private fun SwipeToRemoveBox(
 
 private const val UpNextHistoryCount = 10
 
+// One song in the Up next list with the space to the next one: 44 dp cover, 6 dp above and below.
+private val UpNextRowHeight = 58.dp
+private const val PrepareRowsAfterMillis = 700L
+private const val MaxPreparedRows = 14
+
+/**
+ * The card gets a little wider while it opens (12 dp on each side, see BottomSheetPlayer). The
+ * song texts take that room in a few steps, so they aren't laid out again on every frame.
+ */
+private fun Modifier.widenInSteps(openness: () -> Float): Modifier =
+    layout { measurable, constraints ->
+        val at = openness()
+        val grown = (12.dp.toPx() * at).roundToInt() * 2
+        val left = if (at >= 1f) 0 else grown % 6.dp.roundToPx().coerceAtLeast(1)
+        val width = (constraints.maxWidth - left).coerceAtLeast(0)
+        val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+        layout(constraints.maxWidth, placeable.height) { placeable.placeRelative(0, 0) }
+    }
+
 @Composable
 private fun UpNextRow(
     metadata: MediaMetadata,
@@ -957,6 +1034,7 @@ private fun UpNextRow(
     onClick: () -> Unit,
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
+    openness: () -> Float = { 1f },
     played: Boolean = false,
     dragging: Boolean = false,
     dragModifier: Modifier = Modifier,
@@ -1007,7 +1085,7 @@ private fun UpNextRow(
             }
         }
         Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f).widenInSteps(openness)) {
             Text(
                 text = metadata.title,
                 style = MaterialTheme.typography.bodyLarge,
