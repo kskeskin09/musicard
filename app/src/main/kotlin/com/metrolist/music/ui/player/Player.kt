@@ -2685,7 +2685,7 @@ fun BottomSheetPlayer(
                             positionProvider = { effectivePosition },
                             isPlayerExpanded = state.isExpanded,
                             isPlaying = effectiveIsPlaying,
-                            contentColor = TextBackgroundColor,
+                            contentColor = { TextBackgroundColor },
                             isListenTogetherGuest = isListenTogetherGuest,
                             sleepTimerEnabled = sleepTimerEnabled,
                             // A running timer isn't cancelled by the tap: the dialog shows the time
@@ -2945,8 +2945,10 @@ fun InlineLyricsView(
     showLyrics: Boolean,
     positionProvider: () -> Long,
     // When set, renders the small card version of the lyrics in this color.
-    compactColor: Color? = null,
+    compactColor: (() -> Color)? = null,
     isPlaying: Boolean = true,
+    // False while the small card shows Up next instead.
+    isVisible: () -> Boolean = { true },
     // Card layout: how far the card is opened toward full screen (0..1).
     expandFraction: () -> Float = { 0f },
     openBottomPadding: Dp = 0.dp,
@@ -3069,7 +3071,7 @@ fun InlineLyricsView(
                     Text(
                         text = stringResource(R.string.lyrics_not_found),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = (compactColor ?: MaterialTheme.colorScheme.onSurface).copy(alpha = 0.7f),
+                        color = (compactColor?.invoke() ?: MaterialTheme.colorScheme.onSurface).copy(alpha = 0.7f),
                         textAlign = TextAlign.Center,
                     )
                 }
@@ -3081,6 +3083,7 @@ fun InlineLyricsView(
                     positionProvider = positionProvider,
                     color = compactColor,
                     isPlaying = isPlaying,
+                    isVisible = isVisible,
                     expandFraction = expandFraction,
                     openBottomPadding = openBottomPadding,
                     followState = followState,
