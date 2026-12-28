@@ -6171,22 +6171,26 @@ class MusicService :
             val loadsSoFar = loads[next.mediaId] ?: 0
             val mayLoad = isWaitOver && loadsSoFar < DJ_MAX_LOADS && mayLoadForTempo()
             if (mayLoad) loads[next.mediaId] = loadsSoFar + 1
-            val plan =
+            // Only the reading happens in the background; the player may only be asked from here.
+            val (ending, beginning) =
                 withContext(Dispatchers.IO) {
-                    ChangePlan.of(
-                        ending = songBeatReader.ending(current.mediaId, duration, mayLoad) { isActive },
-                        beginning = songBeatReader.beginning(next.mediaId, mayLoad) { isActive },
-                        durationMs = duration.toDouble(),
-                        blendMs = DJ_BLEND_MS,
-                        reachableFromMs = (player.currentPosition + DJ_MIN_PREPARE_MS).toDouble(),
-                        triedLoading = mayLoad || loadsSoFar > 0,
-                    )
+                    songBeatReader.ending(current.mediaId, duration, mayLoad) { isActive } to
+                        songBeatReader.beginning(next.mediaId, mayLoad) { isActive }
                 }
             val isStillNext = { nextMediaItem()?.mediaId == next.mediaId }
             if (!isStillNext()) continue
-            // Finding the beats takes a while; the moment may be over by now.
-            val transition = plan.transition?.takeIf { it.outMs >= player.currentPosition + DJ_MIN_PREPARE_MS }
-            _nextChange.value = if (plan.transition != null && transition == null) NextChange.Checking else plan.change
+            // Reading takes a while, so the moment may be over by now.
+            val plan =
+                ChangePlan.of(
+                    ending = ending,
+                    beginning = beginning,
+                    durationMs = duration.toDouble(),
+                    blendMs = DJ_BLEND_MS,
+                    reachableFromMs = (player.currentPosition + DJ_MIN_PREPARE_MS).toDouble(),
+                    triedLoading = mayLoad || loadsSoFar > 0,
+                )
+            _nextChange.value = plan.change
+            val transition = plan.transition
             if (transition != null) {
                 Timber.tag(TAG).d("DJ transition into ${next.mediaId}: $transition")
                 if (waitForPosition(transition.outMs.toLong() - DJ_PREPARE_LEAD_MS, isStillNext) &&
@@ -6199,8 +6203,10 @@ class MusicService :
                 continue
             }
             // The songs may still be loading, or the queue may change.
-            if (plan.transition == null) delay(DJ_RETRY_MS)
+            delay(DJ_RETRY_MS)
         }
+        // After a jump to the very end, the blend that was planned can't happen anymore.
+        if (_nextChange.value is NextChange.Blend) _nextChange.value = NextChange.Normal(NextChange.Reason.MomentOver)
     }
 
     /** Remembers why the song that starts now wasn't blended in. */
