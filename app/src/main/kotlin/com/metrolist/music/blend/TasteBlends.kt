@@ -68,6 +68,8 @@ data class TasteBlend(
     val fromFriend: List<BlendSong> = emptyList(),
     val fromMe: List<BlendSong> = emptyList(),
     val sources: Map<String, BlendSource> = emptyMap(),
+    val myAvatar: TasteAvatar? = null,
+    val friendAvatar: TasteAvatar? = null,
 )
 
 /** The shared taste playlists on this phone, by playlist id. Kept in one small file. */

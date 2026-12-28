@@ -32,6 +32,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -128,6 +129,9 @@ constructor(
             TasteCode.decode(code)
         }
 
+    /** My profile picture as a friend gets it, or null when there is none or it can't be loaded. */
+    suspend fun myAvatar(): TasteAvatar? = withTimeoutOrNull(AVATAR_TIMEOUT_MS) { TasteAvatar.mine(context) }
+
     /** Reads a friend's code and makes the shared playlist, or refreshes the one with that friend. */
     suspend fun blend(text: String): Result =
         withContext(Dispatchers.IO) {
@@ -179,6 +183,8 @@ constructor(
                 ).distinctBy { it.id }
 
             val previous = TasteBlends.withFriend(context, friend.id)
+            // A photo that didn't come through this time doesn't take the earlier one away.
+            val friendAvatar = friend.avatar?.let { if (it.isComplete) it else previous?.friendAvatar }
             val existing = previous?.let { database.playlist(it.playlistId).first()?.playlist }
             val defaultName = "${me.name} + ${friend.name}"
             val playlist =
@@ -221,6 +227,8 @@ constructor(
                     fromFriend = theirs.take(3).map { it.toBlendSong() },
                     fromMe = mine.take(3).map { it.toBlendSong() },
                     sources = order.associate { it.id to it.source },
+                    myAvatar = myAvatar() ?: previous?.myAvatar,
+                    friendAvatar = friendAvatar,
                 ),
             )
             Result.Done(playlist.id)
@@ -352,6 +360,7 @@ constructor(
     private fun LocalDateTime.toEpochMillis() = toInstant(ZoneOffset.UTC).toEpochMilli()
 
     private companion object {
+        const val AVATAR_TIMEOUT_MS = 3_000L
         const val PERIOD_DAYS = 180L
         const val ENOUGH_SONGS = 20
         const val MIN_SONGS = 5

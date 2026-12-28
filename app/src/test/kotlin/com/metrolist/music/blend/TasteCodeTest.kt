@@ -2,6 +2,7 @@ package com.metrolist.music.blend
 
 import com.metrolist.music.ui.screens.blend.qrMatrix
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -37,6 +38,57 @@ class TasteCodeTest {
         assertEquals(profile, TasteCode.parse("Bak: $link"))
         // Denser codes than this could not be read reliably from a camera picture.
         assertTrue("size ${qrMatrix(link).width}", qrMatrix(link).width <= 77)
+    }
+
+    @Test
+    fun `picture links travel inside the code`() {
+        val full = profile(1, genres = List(6) { TasteGenre(TasteCode.genreKey("Genre $it"), 16) })
+        val id = "ACg8ocK" + "x_Yz-9".repeat(9)
+        val google = full.copy(avatar = TasteAvatar(url = "https://lh3.googleusercontent.com/a/$id=s96-c"))
+        assertEquals("https://lh3.googleusercontent.com/a/$id=s176-c", TasteCode.parse(TasteCode.link(google))!!.avatar!!.url)
+        assertEquals(1, TasteCode.qrTexts(google).size)
+        assertTrue(qrMatrix(TasteCode.link(google)).width <= 81)
+
+        val own = full.copy(avatar = TasteAvatar("https://i.example.com/me.jpg", 1.5f, -0.25f, 1f))
+        assertEquals(own, TasteCode.parse(TasteCode.link(own)))
+        assertFalse(TasteCode.fitsAsLink("https://example.com/" + "a".repeat(100), cropped = false))
+        assertFalse(TasteCode.fitsAsLink("file:///data/me.jpg", cropped = false))
+    }
+
+    @Test
+    fun `a photo follows in more codes, read in any order`() {
+        val photo = TasteAvatar.ofPhoto(Random(3).nextBytes(740))
+        val profile = profile(1).copy(avatar = photo)
+        assertEquals(profile, TasteCode.parse(TasteCode.link(profile)))
+        assertEquals(profile, TasteCode.parse("musicard://blend?c=" + TasteCode.full(profile)))
+
+        val codes = TasteCode.qrTexts(profile)
+        assertEquals(3, codes.size)
+        codes.forEach { assertTrue(qrMatrix(it).width <= 77) }
+        for (order in listOf(listOf(0, 1, 2), listOf(2, 0, 2, 1), listOf(1, 2, 0))) {
+            val scan = TasteScan()
+            order.forEach {
+                assertFalse(scan.isComplete)
+                scan.add(codes[it])
+            }
+            assertTrue(scan.isComplete)
+            assertEquals(profile, TasteCode.parse(scan.text!!))
+        }
+
+        // Without the rest of the photo the code still works.
+        val partly = TasteScan().apply { add(codes[1]) }
+        assertNull(partly.text)
+        partly.add(codes[0])
+        assertFalse(partly.isComplete)
+        assertFalse(TasteCode.parse(partly.text!!)!!.avatar!!.isComplete)
+    }
+
+    @Test
+    fun `the scan ends at once without a photo`() {
+        assertTrue(TasteScan().apply { add(TasteCode.link(profile(1))) }.isComplete)
+        val other = TasteScan().apply { add("https://example.com") }
+        assertTrue(other.isComplete)
+        assertEquals("https://example.com", other.text)
     }
 
     @Test

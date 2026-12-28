@@ -46,6 +46,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -168,8 +169,10 @@ import com.metrolist.music.ui.menu.CustomThumbnailMenu
 import com.metrolist.music.ui.menu.LocalPlaylistMenu
 import com.metrolist.music.ui.menu.SelectionSongMenu
 import com.metrolist.music.ui.menu.SongMenu
+import com.metrolist.music.ui.screens.blend.BlendAvatars
 import com.metrolist.music.ui.screens.blend.BlendPlaylistCard
 import com.metrolist.music.ui.screens.blend.BlendSourceTag
+import com.metrolist.music.ui.screens.blend.rememberAvatarBeam
 import com.metrolist.music.ui.screens.settings.DarkMode
 import com.metrolist.music.ui.utils.backToMain
 import com.metrolist.music.utils.makeTimeString
@@ -205,6 +208,7 @@ fun LocalPlaylistScreen(
     val playlist by viewModel.playlist.collectAsStateWithLifecycle()
     val blends by TasteBlends.all(context).collectAsStateWithLifecycle()
     val blend = blends[viewModel.playlistId]
+    val beam = rememberAvatarBeam(ready = blend != null && playlist != null)
     val songs by viewModel.playlistSongs.collectAsStateWithLifecycle()
     val onlinePlaylist by viewModel.onlinePlaylist.collectAsStateWithLifecycle()
     val mutableSongs = remember { mutableStateListOf<PlaylistSong>() }
@@ -555,6 +559,16 @@ fun LocalPlaylistScreen(
                                     onStartSearch = { isSearching = true },
                                     snackbarHostState = snackbarHostState,
                                     modifier = Modifier,
+                                    coverCorner = {
+                                        if (blend != null) {
+                                            BlendAvatars(
+                                                blend = blend,
+                                                beam = beam,
+                                                onClick = { navController.navigate("blend_story/${blend.playlistId}") },
+                                                modifier = Modifier.align(Alignment.BottomStart).padding(12.dp),
+                                            )
+                                        }
+                                    },
                                 )
                                 if (blend != null) {
                                     BlendPlaylistCard(
@@ -988,6 +1002,8 @@ fun LocalPlaylistHeader(
     onStartSearch: () -> Unit,
     snackbarHostState: SnackbarHostState,
     modifier: Modifier,
+    // Drawn over the cover, not faded out with it when the cover is edge-to-edge.
+    coverCorner: @Composable BoxScope.() -> Unit = {},
 ) {
     val navController = LocalNavController.current
     val playerConnection = LocalPlayerConnection.current ?: return
@@ -1237,6 +1253,7 @@ fun LocalPlaylistHeader(
                     }
                 }
             }
+            coverCorner()
         }
 
         // Playlist Name

@@ -2,7 +2,6 @@
 <!-- Musicard: shared taste playlists -->
 <resources>
     <string name="blend_title">Shared taste</string>
-    <string name="blend_create">Shared playlist with a friend</string>
     <string name="blend_how">Let your friend read this code in their Musicard. Then read theirs.</string>
     <string name="blend_scan">Read your friend\'s code</string>
     <string name="blend_scan_prompt">Point the camera at your friend\'s code</string>
@@ -10,7 +9,7 @@
     <string name="blend_send_link">Send my link</string>
     <string name="blend_paste_link">Paste friend\'s link</string>
     <string name="blend_share_text">Let\'s see how well our music taste matches on Musicard:</string>
-    <string name="blend_privacy">The code holds your first name and a summary of what you listened to most: songs, artists, genres and times of day. Musicard doesn\'t upload it anywhere; it goes only to whoever you show or send it to.</string>
+    <string name="blend_privacy">The code holds your first name, your profile picture and a summary of what you listened to most: songs, artists, genres and times of day. Musicard doesn\'t upload it anywhere; it goes only to whoever you show or send it to.</string>
     <string name="blend_no_history">Listen to a few songs first. Your code is made from what you play.</string>
     <string name="blend_error_code">That isn\'t a shared taste code. Ask your friend for a new one.</string>
     <string name="blend_error_own">That\'s your own code. Read your friend\'s.</string>
@@ -53,4 +52,8 @@
     <string name="blend_refresh">Refresh with new codes</string>
     <string name="blend_source_both">Both</string>
     <string name="blend_source_new">New</string>
+    <string name="blend_scan_photo">Got the code. Hold still for the photo…</string>
+    <string name="blend_open_story">Watch your match again</string>
+    <string name="library_add">Add to library</string>
+    <string name="library_add_playlist">Playlist</string>
 </resources>
