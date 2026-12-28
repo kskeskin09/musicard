@@ -5,6 +5,7 @@
 
 package com.metrolist.music.ui.screens
 
+import com.metrolist.music.genre.localizedGenre
 import com.metrolist.music.ui.theme.TintedPageColors
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
@@ -642,7 +643,7 @@ private fun GenreStatsRow(
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = genre,
+                    text = localizedGenre(genre),
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,

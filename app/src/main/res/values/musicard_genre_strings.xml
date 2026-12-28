@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Genre names for Stats, Wrap and shared taste. The genre arrives in English from Apple's iTunes Search API. -->
+<resources>
+    <string name="genre_name_pop">Pop</string>
+    <string name="genre_name_rock">Rock</string>
+    <string name="genre_name_alternative">Alternative</string>
+    <string name="genre_name_hip_hop">Hip-Hop/Rap</string>
+    <string name="genre_name_rnb">R&amp;B/Soul</string>
+    <string name="genre_name_dance">Dance</string>
+    <string name="genre_name_electronic">Electronic</string>
+    <string name="genre_name_house">House</string>
+    <string name="genre_name_techno">Techno</string>
+    <string name="genre_name_jazz">Jazz</string>
+    <string name="genre_name_blues">Blues</string>
+    <string name="genre_name_classical">Classical</string>
+    <string name="genre_name_country">Country</string>
+    <string name="genre_name_folk">Folk</string>
+    <string name="genre_name_singer_songwriter">Singer/Songwriter</string>
+    <string name="genre_name_soundtrack">Soundtrack</string>
+    <string name="genre_name_reggae">Reggae</string>
+    <string name="genre_name_latin">Latin</string>
+    <string name="genre_name_metal">Metal</string>
+    <string name="genre_name_hard_rock">Hard Rock</string>
+    <string name="genre_name_punk">Punk</string>
+    <string name="genre_name_indie_pop">Indie Pop</string>
+    <string name="genre_name_indie_rock">Indie Rock</string>
+    <string name="genre_name_k_pop">K-Pop</string>
+    <string name="genre_name_j_pop">J-Pop</string>
+    <string name="genre_name_world">World</string>
+    <string name="genre_name_turkish_pop">Turkish Pop</string>
+    <string name="genre_name_turkish_rock">Turkish Rock</string>
+    <string name="genre_name_turkish_rap">Turkish Hip-Hop/Rap</string>
+    <string name="genre_name_turkish_alternative">Turkish Alternative</string>
+    <string name="genre_name_turkish_folk">Turkish Folk</string>
+    <string name="genre_name_turkish_classical">Turkish Classical</string>
+    <string name="genre_name_turkish">Turkish</string>
+    <string name="genre_name_arabesque">Arabesque</string>
+    <string name="genre_name_arabic">Arabic</string>
+    <string name="genre_name_anime">Anime</string>
+    <string name="genre_name_kids">Children\'s Music</string>
+    <string name="genre_name_christian">Christian &amp; Gospel</string>
+    <string name="genre_name_easy_listening">Easy Listening</string>
+    <string name="genre_name_instrumental">Instrumental</string>
+    <string name="genre_name_new_age">New Age</string>
+    <string name="genre_name_vocal">Vocal</string>
+    <string name="genre_name_comedy">Comedy</string>
+    <string name="genre_name_afrobeats">Afrobeats</string>
+    <string name="genre_name_lofi">Lo-fi</string>
+    <string name="genre_name_chill">Chill</string>
+    <string name="genre_name_holiday">Holiday</string>
+    <string name="genre_name_musicals">Musicals</string>
+    <string name="genre_name_pop_rock">Pop/Rock</string>
+    <string name="genre_name_rnb_contemporary">Contemporary R&amp;B</string>
+</resources>

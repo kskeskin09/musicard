@@ -27,4 +27,5 @@
     <string name="theme_mode">Tema modu</string>
     <string name="color_palette">Renk paleti</string>
     <string name="use_system_colors">Sistem renklerini kullan</string>
+    <string name="csv_import_no_songs">Şarkı bulunamadı. Dosya geçersiz olabilir ya da içindeki şarkıların hiçbiri eşleşmedi.</string>
 </resources>

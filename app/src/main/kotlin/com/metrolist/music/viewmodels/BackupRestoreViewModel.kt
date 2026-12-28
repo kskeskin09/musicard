@@ -720,7 +720,7 @@ class BackupRestoreViewModel @Inject constructor(
         if (songs.isEmpty()) {
             Toast.makeText(
                 context,
-                "No songs found. Invalid file, or perhaps no song matches were found.",
+                context.getString(R.string.csv_import_no_songs),
                 Toast.LENGTH_SHORT
             ).show()
         }
