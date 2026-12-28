@@ -167,6 +167,8 @@ import com.metrolist.music.constants.ScrobbleDelaySecondsKey
 import com.metrolist.music.constants.ScrobbleMinSongDurationKey
 import com.metrolist.music.constants.ShowLyricsKey
 import com.metrolist.music.constants.ShuffleModeKey
+import com.metrolist.music.constants.TEMPO_SHUFFLE_AHEAD_DEFAULT
+import com.metrolist.music.constants.TempoShuffleAheadKey
 import com.metrolist.music.constants.TempoShuffleKey
 import com.metrolist.music.constants.TempoShuffleMobileDataKey
 import com.metrolist.music.constants.ShufflePlaylistFirstKey
@@ -396,6 +398,7 @@ class MusicService :
 
     /** Off until the setting has been read, so nothing is loaded against it. */
     private var tempoOnMobileData = false
+    private var tempoSongsAhead = TEMPO_SHUFFLE_AHEAD_DEFAULT
 
     private val tempoShuffler by lazy {
         TempoShuffler(
@@ -404,6 +407,7 @@ class MusicService :
             beats = songBeatReader,
             tempos = songTempos,
             loadStart = ::loadLightSongStart,
+            songsAhead = { tempoSongsAhead },
             mayFetch = {
                 isNetworkConnected.value && !stallTracker.isStallingRepeatedly() &&
                     (tempoOnMobileData || !connectivityManager.isActiveNetworkMetered)
@@ -1247,10 +1251,11 @@ class MusicService :
         observeKaraoke()
 
         dataStore.data
-            .map { it[TempoShuffleMobileDataKey] ?: true }
+            .map { (it[TempoShuffleMobileDataKey] ?: true) to (it[TempoShuffleAheadKey] ?: TEMPO_SHUFFLE_AHEAD_DEFAULT) }
             .distinctUntilChanged()
-            .collectLatest(scope) { allowed ->
+            .collectLatest(scope) { (allowed, songsAhead) ->
                 tempoOnMobileData = allowed
+                tempoSongsAhead = songsAhead
                 if (isTempoShuffling) tempoShuffler.refresh()
             }
 
@@ -3378,7 +3383,7 @@ class MusicService :
         if (cachedAutoLoadMore &&
             reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT &&
             // With shuffle on, the place in the list says nothing about how many songs are left.
-            (player.mediaItemCount - player.currentMediaItemIndex <= 5 || upcomingSongCount(5) < 5) &&
+            (player.mediaItemCount - player.currentMediaItemIndex <= MIN_UPCOMING_SONGS || upcomingSongCount(MIN_UPCOMING_SONGS) < MIN_UPCOMING_SONGS) &&
             currentQueue.hasNextPage() &&
             !(cachedDisableLoadMoreWhenRepeatAll && player.repeatMode == REPEAT_MODE_ALL)
         ) {
@@ -6593,7 +6598,7 @@ class MusicService :
         private const val INITIAL_BUFFER_RECOVERY_DELAY_MS = 15_000L
         private const val INITIAL_BUFFER_RECOVERY_POSITION_MS = 5_000L
         private const val TAG = "MusicService"
-        private const val MIN_UPCOMING_SONGS = 5
+        private const val MIN_UPCOMING_SONGS = 10
 
         @Volatile
         var isRunning = false

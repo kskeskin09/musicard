@@ -3,6 +3,7 @@ package com.metrolist.music.playback.dj
 import com.metrolist.music.playback.dj.SongTempos.Part
 import com.metrolist.music.playback.dj.SongTempos.Tempo
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -53,6 +54,15 @@ class TempoShuffleTest {
         assertEquals(tempos.size, order.size)
         assertTrue(fittingPairs(110.0, order.map { tempos[it] }) >= 118)
         assertTrue(fittingPairs(110.0, tempos) < 60)
+    }
+
+    @Test
+    fun measuresOnlySoManySongsAhead() {
+        assertTrue(shouldMeasureMore(settled = 29, found = 29, songsAhead = 30))
+        assertFalse(shouldMeasureMore(settled = 30, found = 30, songsAhead = 30))
+        // Misfits never stop it for good: one new song during every song.
+        assertTrue(shouldMeasureMore(settled = 30, found = 0, songsAhead = 30))
+        assertFalse(shouldMeasureMore(settled = 30, found = 1, songsAhead = 30))
     }
 
     @Test
