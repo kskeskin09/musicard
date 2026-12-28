@@ -89,6 +89,8 @@ data class ArtistItem(
     val shuffleEndpoint: WatchEndpoint?,
     val radioEndpoint: WatchEndpoint?,
     val isProfile: Boolean = false,
+    /** Handle and subscriber count, set for ordinary YouTube channels found in search. */
+    val channelInfo: String? = null,
 ) : YTItem() {
     override val explicit: Boolean
         get() = false

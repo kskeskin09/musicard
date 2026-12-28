@@ -1189,7 +1189,7 @@ fun YouTubeListItem(
                         item.year?.toString(),
                     )
 
-                is ArtistItem -> null
+                is ArtistItem -> item.channelInfo
                 is PlaylistItem ->
                     joinByBullet(
                         item.author?.let { ArtistNameAliases.resolve(artistNameAliases, it.id, it.name) },

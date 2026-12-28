@@ -14,6 +14,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.metrolist.innertube.YouTube
+import com.metrolist.innertube.models.ArtistItem
 import com.metrolist.innertube.models.SearchRelevance
 import com.metrolist.innertube.models.SongItem
 import com.metrolist.innertube.models.YTItem
@@ -21,6 +22,7 @@ import com.metrolist.innertube.models.filterExplicit
 import com.metrolist.innertube.models.filterVideoSongs
 import com.metrolist.innertube.models.preferOfficialSongs
 import com.metrolist.innertube.models.filterYoutubeShorts
+import com.metrolist.innertube.pages.ChannelSearchPage
 import com.metrolist.innertube.pages.SearchSpellCorrection
 import com.metrolist.innertube.pages.SearchSummaryPage
 import com.metrolist.music.constants.HideExplicitKey
@@ -41,6 +43,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 
 @HiltViewModel
@@ -156,6 +159,33 @@ constructor(
                             )
                     ).distinctBy { it.id },
                     musicSongContinuation ?: musicVideoContinuation,
+                )
+        }
+
+    /** The "Artists" chip: YouTube Music's artists, then ordinary YouTube channels for the query. */
+    private suspend fun loadArtistFilter(): Unit =
+        coroutineScope {
+            val filterValue = YouTube.SearchFilter.FILTER_ARTIST.value
+            // Limited, because another chip can't load until this one is done.
+            val channels =
+                async {
+                    withTimeoutOrNull(CHANNEL_SEARCH_TIMEOUT_MS) {
+                        YouTube.searchChannels(query).onFailure { reportException(it) }.getOrNull()
+                    }
+                }
+            val artistResult =
+                YouTube
+                    .search(query, YouTube.SearchFilter.FILTER_ARTIST, recordSearchHistory = recordHistory)
+                    .onFailure { reportException(it) }
+            val artists = artistResult.getOrNull()?.items.orEmpty().filterIsInstance<ArtistItem>().distinctBy { it.id }
+            // Artists show without waiting for the channels. "Load more" starts once those are in place.
+            if (artists.isNotEmpty()) viewStateMap[filterValue] = ItemsPage(artists, null)
+            val foundChannels = channels.await()
+            if (artistResult.isFailure && foundChannels == null) return@coroutineScope
+            viewStateMap[filterValue] =
+                ItemsPage(
+                    ChannelSearchPage.artistsThenChannels(artists, foundChannels.orEmpty()),
+                    artistResult.getOrNull()?.continuation,
                 )
         }
 
@@ -352,6 +382,10 @@ constructor(
                     if (viewStateMap[filter.value] == null) {
                         loadMusicFilter()
                     }
+                } else if (filter == YouTube.SearchFilter.FILTER_ARTIST) {
+                    if (viewStateMap[filter.value] == null) {
+                        loadArtistFilter()
+                    }
                 } else {
                     if (viewStateMap[filter.value] == null) {
                         YouTube
@@ -411,5 +445,6 @@ constructor(
 
     private companion object {
         const val MAX_OWN_MATCHES = 3
+        const val CHANNEL_SEARCH_TIMEOUT_MS = 8_000L
     }
 }
