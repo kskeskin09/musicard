@@ -6,6 +6,7 @@
 package com.metrolist.music.ui.player
 
 import android.widget.Toast
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,14 +18,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -125,18 +130,39 @@ internal fun LyricsActions(
     }
 }
 
-/** Slider for how much of the voice stays, and what the AI model is doing. */
+/**
+ * Slider for how much of the voice stays, and what the AI model is doing. Grows and shrinks as it
+ * comes and goes, and tells how much height it takes each time.
+ */
 @Composable
 internal fun KaraokePanel(
+    visible: Boolean,
     songId: String?,
     contentColor: Color,
+    onHeightChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val (savedLevel, onSavedLevelChange) = rememberPreference(KaraokeVocalLevelKey, 0f)
-    var level by remember { mutableFloatStateOf(savedLevel) }
-    LaunchedEffect(savedLevel) { level = savedLevel }
+    val shown by animateFloatAsState(if (visible) 1f else 0f, label = "karaokePanel")
+    val isShown by remember { derivedStateOf { shown > 0f } }
+    if (!isShown && !visible) {
+        SideEffect { onHeightChange(0f) }
+        return
+    }
+    // Only this slider changes the level, so a level stored a moment ago can't pull it back.
+    var level by remember { mutableFloatStateOf(Karaoke.vocalLevel) }
+    val (_, onSavedLevelChange) = rememberPreference(KaraokeVocalLevelKey, 0f)
 
-    Column(modifier) {
+    Column(
+        modifier
+            .clipToBounds()
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                val height = (placeable.height * shown).roundToInt()
+                onHeightChange(height.toFloat())
+                layout(placeable.width, height) { placeable.place(0, 0) }
+            }.graphicsLayer { alpha = shown }
+            .padding(top = 12.dp),
+    ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -176,7 +202,7 @@ internal fun KaraokePanel(
                 text = it,
                 style = MaterialTheme.typography.labelSmall,
                 color = contentColor.copy(alpha = 0.7f),
-                modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }

@@ -225,6 +225,7 @@ import com.metrolist.music.extensions.togglePlayPause
 import com.metrolist.music.extensions.toggleRepeatMode
 import com.metrolist.music.listentogether.RoomRole
 import com.metrolist.music.models.MediaMetadata
+import com.metrolist.music.playback.karaoke.Karaoke
 import com.metrolist.music.ui.component.lockSliderDrag
 import com.metrolist.music.ui.component.rememberUnlikeGuard
 import com.metrolist.music.ui.component.rememberCrackShake
@@ -258,6 +259,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -1026,15 +1028,21 @@ fun BottomSheetPlayer(
     // is one continuous movement.
     var cardExpand by remember { mutableFloatStateOf(0f) }
     var cardOpen by remember { mutableStateOf(false) }
+    // Room the vocal slider takes above the progress bar while karaoke is on. The places below are
+    // measured only while the card is closed, so this is kept apart and added to them.
+    var vocalSliderPx by remember { mutableFloatStateOf(0f) }
     // Distance from the card's top to the top of the screen, i.e. the drag that fully opens it.
-    var cardTravelPx by remember { mutableFloatStateOf(1f) }
+    var cardTravelBasePx by remember { mutableFloatStateOf(1f) }
+    val cardTravelPx = { cardTravelBasePx + vocalSliderPx }
     var cardPage by remember { mutableIntStateOf(LyricsPage) }
     val cardExpandScope = rememberCoroutineScope()
     // Kept at 1: the full queue sheet is no longer opened from the card.
     val queueFade = remember { Animatable(1f) }
     var cardExpandJob by remember { mutableStateOf<Job?>(null) }
-    // Bumped on every touch while the card is open; shows the auto-hidden controls again.
+    // Bumped on every touch; shows the opened card's auto-hidden controls again.
     var cardTouchTick by remember { mutableIntStateOf(0) }
+    // While a finger is down, the controls stay and the lyrics keep their place.
+    var cardTouched by remember { mutableStateOf(false) }
     var cardControlsShown by remember { mutableStateOf(true) }
     // The opened lyrics stop following the song after a manual scroll, until re-sync is tapped.
     val lyricsFollow = remember { LyricsFollowState() }
@@ -1061,7 +1069,7 @@ fun BottomSheetPlayer(
     }
     val onCardDrag: (Int, Float) -> Unit = { _, deltaPx ->
         cardExpandJob?.cancel()
-        cardExpand = (cardExpand - deltaPx / cardTravelPx).coerceIn(0f, 1f)
+        cardExpand = (cardExpand - deltaPx / cardTravelPx()).coerceIn(0f, 1f)
     }
     val onCardDragEnd: (Int, Float) -> Unit = { page, velocity ->
         val open =
@@ -1079,9 +1087,12 @@ fun BottomSheetPlayer(
     }
 
     // Lyrics fill the screen without the controls after a few seconds; any touch brings them back.
-    LaunchedEffect(cardOpen, cardPage, cardTouchTick) {
+    LaunchedEffect(cardOpen, cardPage) {
         cardControlsShown = true
-        if (cardOpen && cardPage == LyricsPage) {
+        if (!cardOpen || cardPage != LyricsPage) return@LaunchedEffect
+        snapshotFlow { cardTouched to cardTouchTick }.collectLatest { (touched, _) ->
+            cardControlsShown = true
+            if (touched) return@collectLatest
             delay(ControlsAutoHideMillis)
             // The controls hide and the lyrics find the current line again at the same moment.
             cardControlsShown = false
@@ -2364,10 +2375,16 @@ fun BottomSheetPlayer(
                 // lyrics (bottom panel). Measured only while the card is closed.
                 var boxBottomPx by remember { mutableFloatStateOf(0f) }
                 var boxTopPx by remember { mutableFloatStateOf(0f) }
-                var cardTopPx by remember { mutableFloatStateOf(0f) }
+                var cardTopBasePx by remember { mutableFloatStateOf(0f) }
+                val cardTopPx by remember {
+                    derivedStateOf { if (cardTopBasePx > 0f) cardTopBasePx + vocalSliderPx else 0f }
+                }
                 val thumbnailCarousel = remember { ThumbnailCarousel() }
                 var playbackTopPx by remember { mutableFloatStateOf(0f) }
-                var playbackHeightPx by remember { mutableFloatStateOf(0f) }
+                var playbackBasePx by remember { mutableFloatStateOf(0f) }
+                val playbackHeightPx by remember {
+                    derivedStateOf { if (playbackBasePx > 0f) playbackBasePx + vocalSliderPx else 0f }
+                }
                 // Art and title row at rest (measured while the card is closed). While the card opens
                 // they shrink and move to the header of the full-screen lyrics (48 dp art at the
                 // player margin under the status bar, title next to it).
@@ -2402,7 +2419,8 @@ fun BottomSheetPlayer(
                                 awaitPointerEventScope {
                                     while (true) {
                                         val event = awaitPointerEvent(PointerEventPass.Initial)
-                                        if (event.type == PointerEventType.Press && cardOpen) cardTouchTick++
+                                        cardTouched = event.changes.any { it.pressed }
+                                        if (event.type == PointerEventType.Press) cardTouchTick++
                                     }
                                 }
                             },
@@ -2620,7 +2638,7 @@ fun BottomSheetPlayer(
                                     .onGloballyPositioned {
                                         if (cardExpand == 0f) {
                                             playbackTopPx = it.positionInRoot().y
-                                            playbackHeightPx = it.size.height.toFloat()
+                                            playbackBasePx = it.size.height - vocalSliderPx
                                         }
                                     }.graphicsLayer {
                                         translationY = cardExpand * playbackTravelPx()
@@ -2631,6 +2649,14 @@ fun BottomSheetPlayer(
                                         if (cardControlsAlpha == 0f) translationY += OffscreenOffsetPx
                                     },
                         ) {
+                            val isKaraokeOn by Karaoke.isOn.collectAsStateWithLifecycle()
+                            KaraokePanel(
+                                visible = isKaraokeOn && cardPage == LyricsPage,
+                                songId = mediaMetadata?.id,
+                                contentColor = TextBackgroundColor,
+                                onHeightChange = { vocalSliderPx = it },
+                                modifier = Modifier.padding(horizontal = PlayerHorizontalPadding + 4.dp),
+                            )
                             mediaMetadata?.let { playbackControlsContent(it) }
                         }
 
@@ -2639,7 +2665,7 @@ fun BottomSheetPlayer(
                                 .height(16.dp)
                                 .onGloballyPositioned {
                                     // Where the lyrics / up next card starts (it follows this gap).
-                                    if (cardExpand == 0f) cardTopPx = it.positionInRoot().y + it.size.height
+                                    if (cardExpand == 0f) cardTopBasePx = it.positionInRoot().y + it.size.height - vocalSliderPx
                                 },
                         )
 
@@ -2676,7 +2702,8 @@ fun BottomSheetPlayer(
                             onOpenFullLyrics = { openCardFull(LyricsPage) },
                             onPageChanged = { cardPage = it },
                             expandFraction = { cardExpand },
-                            openBottomPadding = with(density) { (playbackHeightPx + navBottomPx).toDp() } + 24.dp,
+                            // Without the vocal slider: the current line must not move when it comes or goes.
+                            openBottomPadding = with(density) { (playbackBasePx + navBottomPx).toDp() } + 24.dp,
                             openBottomCoverPx = {
                                 val controlsPx = playbackHeightPx + navBottomPx + with(density) { 12.dp.toPx() }
                                 cardExpand * lerp(navBottomPx, controlsPx, cardControlsAlpha)
@@ -2725,7 +2752,9 @@ fun BottomSheetPlayer(
                                     .weight(1f)
                                     .padding(horizontal = 12.dp)
                                     .onGloballyPositioned {
-                                        if (cardExpand == 0f) cardTravelPx = it.positionInRoot().y.coerceAtLeast(1f)
+                                        if (cardExpand == 0f) {
+                                            cardTravelBasePx = (it.positionInRoot().y - vocalSliderPx).coerceAtLeast(1f)
+                                        }
                                     }
                                     // Dragging up opens the card. Detected here, outside the growing card,
                                     // so the finger's movement is measured against a fixed frame.
@@ -2746,7 +2775,7 @@ fun BottomSheetPlayer(
                                     // to the side edges, staying anchored at the bottom.
                                     .layout { measurable, constraints ->
                                         val fraction = cardExpand
-                                        val extraTop = (cardTravelPx * fraction).roundToInt()
+                                        val extraTop = (cardTravelPx() * fraction).roundToInt()
                                         val extraSide = (12.dp.toPx() * fraction).roundToInt()
                                         val width = constraints.maxWidth + extraSide * 2
                                         val height = constraints.maxHeight + extraTop
@@ -2813,7 +2842,7 @@ fun BottomSheetPlayer(
                     // It stays until it is tapped.
                     androidx.compose.animation.AnimatedVisibility(
                         // Not shown any more: the lyrics find their place again by themselves
-                        // three seconds after the last touch.
+                        // a few seconds after the last touch.
                         visible = false && cardOpen && cardPage == LyricsPage && lyricsFollow.paused,
                         enter = fadeIn() + scaleIn(initialScale = 0.8f),
                         exit = fadeOut() + scaleOut(targetScale = 0.8f),
@@ -3736,7 +3765,7 @@ private fun FullScreenLyrics(
     }
 }
 
-private const val ControlsAutoHideMillis = 3000L
+private const val ControlsAutoHideMillis = 5000L
 private const val CardExpandMillis = 380
 private const val TitleHeaderScale = 16f / 22f
 // Moves the hidden full-screen lyrics well below the screen so they take no touches.
