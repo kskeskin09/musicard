@@ -141,6 +141,13 @@ import androidx.compose.ui.util.lerp
 import com.metrolist.music.constants.LyricStyle
 import com.metrolist.music.constants.LyricStyleKey
 import com.metrolist.music.constants.LyricsBlurKey
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.offset
+import kotlin.math.ceil
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.animation.core.animateDpAsState
@@ -196,6 +203,8 @@ fun PlayerBottomCard(
     onPageChanged: (Int) -> Unit = {},
     // How far the card is opened toward full screen (0..1); its corners straighten out with it.
     expandFraction: () -> Float = { 0f },
+    // Distance (px) the card's top travels up while it opens.
+    openTravelPx: () -> Float = { 0f },
     // Room kept free at the bottom of the fully opened card for the playback controls.
     openBottomPadding: Dp = 0.dp,
     // Height (px) at the bottom of the opened card covered by the controls panel; the lyrics and
@@ -243,15 +252,16 @@ fun PlayerBottomCard(
         }
     }
     val coroutineScope = rememberCoroutineScope()
-    val corner = 28.dp * (1f - expandFraction().coerceIn(0f, 1f))
-    val shape = RoundedCornerShape(topStart = corner, topEnd = corner)
+    val density = LocalDensity.current
+    // The opening is read only while measuring and drawing: reading it here would rebuild the whole
+    // card (both pages, every row) on every frame of the drag.
+    val latestExpandFraction by rememberUpdatedState(expandFraction)
+    val fullyOpen by remember { derivedStateOf { latestExpandFraction() >= 1f } }
 
     Column(
         modifier =
             modifier
-                .clip(shape)
-                .background(contentColor.copy(alpha = 0.08f))
-                .border(1.dp, contentColor.copy(alpha = 0.10f), shape),
+                .cardFrame(contentColor) { expandFraction().coerceIn(0f, 1f) },
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -259,7 +269,11 @@ fun PlayerBottomCard(
                 Modifier
                     .fillMaxWidth()
                     // Opened, the row moves down below the art and title header and stays usable.
-                    .padding(top = (statusTop + OpenHeaderHeight) * expandFraction().coerceIn(0f, 1f))
+                    .layout { measurable, constraints ->
+                        val top = ((statusTop + OpenHeaderHeight) * expandFraction().coerceIn(0f, 1f)).roundToPx()
+                        val placeable = measurable.measure(constraints.offset(vertical = -top))
+                        layout(placeable.width, placeable.height + top) { placeable.place(0, top) }
+                    }
                     // While the row hides it gives its height to the lyrics below, so they move up
                     // into its place, and it slides down a little as it fades.
                     .layout { measurable, constraints ->
@@ -300,7 +314,7 @@ fun PlayerBottomCard(
             ) {
                 val provider = currentLyrics?.provider
                 if (
-                    pagerState.currentPage == LyricsPage && expandFraction() >= 1f &&
+                    pagerState.currentPage == LyricsPage && fullyOpen &&
                     provider != null && provider != "Unknown"
                 ) {
                     // Where the lyrics come from; tap to pick another source.
@@ -342,7 +356,7 @@ fun PlayerBottomCard(
         // instead (see Player.kt), so its place here closes while the card opens.
         val isKaraokeOn by Karaoke.isOn.collectAsStateWithLifecycle()
         KaraokePanel(
-            visible = isKaraokeOn && pagerState.currentPage == LyricsPage && expandFraction() < 1f,
+            visible = isKaraokeOn && pagerState.currentPage == LyricsPage && !fullyOpen,
             songId = mediaMetadata?.id,
             contentColor = contentColor,
             modifier =
@@ -379,6 +393,19 @@ fun PlayerBottomCard(
             // Tapping the lyrics or swiping up on either page opens its full-screen view.
             // Dragging the card up is handled by the player around the card, which stays put
             // while the card grows (see BottomSheetPlayer).
+            val pageVisible by remember(page) {
+                derivedStateOf { page == pagerState.settledPage || pagerState.isScrollInProgress }
+            }
+            // The lyrics skip the way in between while they are out of sight: they stay as they
+            // are until the card has fully opened or closed.
+            val settledFraction = remember { floatArrayOf(0f) }
+            val lyricsFraction by remember {
+                derivedStateOf {
+                    val at = latestExpandFraction()
+                    if (at <= 0f || at >= 1f) settledFraction[0] = at
+                    if (pageVisible) at else settledFraction[0]
+                }
+            }
             val cardBottomFadePx = with(LocalDensity.current) { CardBottomFade.toPx() }
             val pageModifier =
                 Modifier
@@ -387,7 +414,11 @@ fun PlayerBottomCard(
                     // opened, under the header at the top). This is a single gradient mask drawn
                     // with the page, much cheaper than a real blur.
                     .bottomEdgeBlur(
-                        enabled = pageEdge == com.metrolist.music.constants.MiniPlayerEdgeEffect.BLUR,
+                        // Not for the page that is out of sight.
+                        enabled =
+                            pageEdge == com.metrolist.music.constants.MiniPlayerEdgeEffect.BLUR &&
+                                pageVisible,
+                        moving = { latestExpandFraction().let { it > 0f && it < 1f } },
                         startFromBottomPx = { openBottomCoverPx() + cardBottomFadePx },
                     ).graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
                     .drawWithContent {
@@ -425,7 +456,7 @@ fun PlayerBottomCard(
                             positionProvider = positionProvider,
                             compactColor = contentColor,
                             isPlaying = isPlaying,
-                            expandFraction = expandFraction,
+                            expandFraction = { lyricsFraction },
                             openBottomPadding = openBottomPadding,
                             followState = followState,
                         )
@@ -439,6 +470,11 @@ fun PlayerBottomCard(
                             isListenTogetherGuest = isListenTogetherGuest,
                             expandFraction = expandFraction,
                             openBottomPadding = openBottomPadding,
+                            // The card's header takes part of the way it opens.
+                            openGrowthPx = {
+                                with(density) { openTravelPx() - (statusTop + OpenHeaderHeight).toPx() }
+                                    .coerceAtLeast(0f)
+                            },
                             onSongMoreClick = onQueueSongMoreClick,
                         )
                         TouchShieldUnderControls(openBottomCoverPx)
@@ -447,6 +483,34 @@ fun PlayerBottomCard(
         }
     }
 }
+
+/**
+ * The card's background, thin border and rounded top corners, which straighten out as it opens.
+ */
+private fun Modifier.cardFrame(
+    contentColor: Color,
+    fraction: () -> Float,
+): Modifier =
+    graphicsLayer {
+        val corner = 28.dp * (1f - fraction())
+        shape = RoundedCornerShape(topStart = corner, topEnd = corner)
+        clip = true
+    }.drawWithContent {
+        drawRect(contentColor.copy(alpha = 0.08f))
+        drawContent()
+        val line = 1.dp.toPx()
+        val outer = CornerRadius(28.dp.toPx() * (1f - fraction()))
+        val inner = CornerRadius((outer.x - line).coerceAtLeast(0f))
+        val border =
+            Path().apply {
+                fillType = PathFillType.EvenOdd
+                addRoundRect(RoundRect(Rect(0f, 0f, size.width, size.height), topLeft = outer, topRight = outer))
+                addRoundRect(
+                    RoundRect(Rect(line, line, size.width - line, size.height - line), topLeft = inner, topRight = inner),
+                )
+            }
+        drawPath(border, contentColor.copy(alpha = 0.10f))
+    }
 
 /**
  * The opened lyrics and list carry on under the playback controls, hidden by the fade. This
@@ -574,6 +638,8 @@ private fun UpNextList(
     isListenTogetherGuest: Boolean,
     expandFraction: () -> Float,
     openBottomPadding: Dp,
+    // How much taller (px) this list is in the opened card than in the small one.
+    openGrowthPx: () -> Float = { 0f },
     onSongMoreClick: (androidx.media3.common.Timeline.Window) -> Unit = {},
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
@@ -645,7 +711,8 @@ private fun UpNextList(
         }
     // After looking around (for example up at the songs played before), the list goes back to the
     // next song when the card is made small again or after five seconds without a touch.
-    val upNextOpen = expandFraction() >= 1f
+    val latestExpandFraction by rememberUpdatedState(expandFraction)
+    val upNextOpen by remember { derivedStateOf { latestExpandFraction() >= 1f } }
     val nextTarget by rememberUpdatedState(nextIndex.coerceIn(0, shown.lastIndex))
     LaunchedEffect(listState, upNextOpen) {
         if (!upNextOpen) {
@@ -708,20 +775,54 @@ private fun UpNextList(
     }
 
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val fraction = expandFraction().coerceIn(0f, 1f)
+    val openness = remember { { latestExpandFraction().coerceIn(0f, 1f) } }
+    val latestGrowth by rememberUpdatedState(openGrowthPx)
+    // The songs that come into view while the card opens are prepared beforehand, one per frame
+    // once the player has settled. Opening then only uncovers them instead of building them.
+    var preparedRows by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        delay(PrepareRowsAfterMillis)
+        while (preparedRows < MaxPreparedRows) {
+            androidx.compose.runtime.withFrameNanos { }
+            preparedRows++
+        }
+    }
+    val upcomingCount by rememberUpdatedState(shown.size - nextIndex)
+    // Whether the list was measured at its opened height, see below.
+    val prepared = remember { booleanArrayOf(false) }
+    val listPadding =
+        remember(navBottom, openBottomPadding) {
+            CardListPadding(
+                side = 8.dp,
+                top = { 4.dp },
+                bottom = {
+                    if (prepared[0]) openBottomPadding else lerp(12.dp + navBottom, openBottomPadding, openness())
+                },
+            )
+        }
     LazyColumn(
         state = listState,
         // Scrollable only once the card is fully opened; in the small card it just shows what's next.
-        userScrollEnabled = fraction >= 1f,
-        contentPadding =
-            PaddingValues(
-                start = 8.dp,
-                end = 8.dp,
-                top = 4.dp,
-                bottom = lerp(12.dp + navBottom, openBottomPadding, fraction),
-            ),
+        userScrollEnabled = upNextOpen,
+        contentPadding = listPadding,
         verticalArrangement = Arrangement.spacedBy(2.dp),
-        modifier = Modifier.fillMaxSize(),
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .clipToBounds()
+                .layout { measurable, constraints ->
+                    val height = constraints.maxHeight
+                    val openHeight = height + (latestGrowth() * (1f - openness())).roundToInt()
+                    val rowHeight = UpNextRowHeight.toPx()
+                    // With too few songs left to fill the opened list, the songs before them move
+                    // in from above as it grows, so its height has to follow the card.
+                    val fills = upcomingCount * rowHeight + openBottomPadding.toPx() >= openHeight
+                    prepared[0] = fills
+                    val listHeight =
+                        if (fills) minOf(openHeight, height + (preparedRows * rowHeight).roundToInt()) else height
+                    val placeable = measurable.measure(constraints.copy(minHeight = listHeight, maxHeight = listHeight))
+                    layout(placeable.width, height) { placeable.place(0, 0) }
+                },
     ) {
         itemsIndexed(
             items = displayed,
@@ -752,10 +853,11 @@ private fun UpNextList(
                 enabled = !isListenTogetherGuest && !isCurrent,
                 isCurrent = isCurrent,
                 isPlaying = isPlaying,
+                openness = openness,
                 played = hasCurrent && index < nextIndex - 1,
                 dragging = isDragging,
                 dragModifier =
-                    if (upcoming && !isListenTogetherGuest && fraction >= 1f) {
+                    if (upcoming && !isListenTogetherGuest && upNextOpen) {
                         Modifier.longPressDraggableHandle()
                     } else {
                         Modifier
@@ -905,6 +1007,25 @@ private fun SwipeToRemoveBox(
 
 private const val UpNextHistoryCount = 10
 
+// One song in the Up next list with the space to the next one: 44 dp cover, 6 dp above and below.
+private val UpNextRowHeight = 58.dp
+private const val PrepareRowsAfterMillis = 700L
+private const val MaxPreparedRows = 14
+
+/**
+ * The card gets a little wider while it opens (12 dp on each side, see BottomSheetPlayer). The
+ * song texts take that room in a few steps, so they aren't laid out again on every frame.
+ */
+private fun Modifier.widenInSteps(openness: () -> Float): Modifier =
+    layout { measurable, constraints ->
+        val at = openness()
+        val grown = (12.dp.toPx() * at).roundToInt() * 2
+        val left = if (at >= 1f) 0 else grown % 6.dp.roundToPx().coerceAtLeast(1)
+        val width = (constraints.maxWidth - left).coerceAtLeast(0)
+        val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+        layout(constraints.maxWidth, placeable.height) { placeable.placeRelative(0, 0) }
+    }
+
 @Composable
 private fun UpNextRow(
     metadata: MediaMetadata,
@@ -913,6 +1034,7 @@ private fun UpNextRow(
     onClick: () -> Unit,
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
+    openness: () -> Float = { 1f },
     played: Boolean = false,
     dragging: Boolean = false,
     dragModifier: Modifier = Modifier,
@@ -963,7 +1085,7 @@ private fun UpNextRow(
             }
         }
         Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f).widenInSteps(openness)) {
             Text(
                 text = metadata.title,
                 style = MaterialTheme.typography.bodyLarge,
@@ -1159,7 +1281,10 @@ fun CompactLyrics(
         }
     }
 
-    val fraction = expandFraction().coerceIn(0f, 1f)
+    // The opening is read only while measuring and drawing, never here: rebuilding every line on
+    // every frame made dragging the card open stutter.
+    val latestExpandFraction by rememberUpdatedState(expandFraction)
+    val openness = remember { { latestExpandFraction().coerceIn(0f, 1f) } }
     val density = LocalDensity.current
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -1170,15 +1295,14 @@ fun CompactLyrics(
     // line sits about a third of the way down the visible lyrics.
     val fullLyricsHeight = windowHeight - statusTop - OpenHeaderHeight - CardHeaderHeight - openBottomPadding
     val fullAnchorDrop = (fullLyricsHeight * FullLyricsAnchorRatio).coerceAtLeast(0.dp)
-    val topPadding = lerp(2.dp, 8.dp, fraction)
-    val sidePadding = lerp(24.dp, PlayerHorizontalPadding, fraction)
     // How far below the top of the list the current line sits (0 in the small card).
-    val anchorPx = with(density) { (fullAnchorDrop * fraction).roundToPx() }
+    val anchorPx = { with(density) { (fullAnchorDrop * openness()).roundToPx() } }
 
     val listState = rememberLazyListState()
     // Fully opened, the lyrics can be scrolled and tapped. While the user scrolls, following the
     // song pauses until the re-sync button is tapped.
-    val interactive = fraction >= 1f
+    val interactive by remember { derivedStateOf { openness() >= 1f } }
+    val atRest = remember { derivedStateOf { openness().let { it <= 0f || it >= 1f } } }
     // Shared with the player, which shows the re-sync button above the controls.
     val follow = followState ?: remember { LyricsFollowState() }
     var followPaused by follow::paused
@@ -1188,11 +1312,10 @@ fun CompactLyrics(
         }
     }
     val appliedAnchor = remember { intArrayOf(0) }
-    if (anchorPx != appliedAnchor[0]) {
-        // Applied before this frame's layout, so the lines follow the finger without lagging.
-        SideEffect {
-            appliedAnchor[0] = anchorPx
-            if (scrollTarget >= 0) listState.requestScrollToItem(scrollTarget, -anchorPx)
+    FollowAnchor(anchorPx) { anchor ->
+        if (anchor != appliedAnchor[0]) {
+            appliedAnchor[0] = anchor
+            if (scrollTarget >= 0) listState.requestScrollToItem(scrollTarget, -anchor)
         }
     }
     LaunchedEffect(interactive) {
@@ -1278,23 +1401,33 @@ fun CompactLyrics(
     // reach the current-line spot (the top in the small card, about a third down when opened), so
     // the last lines keep moving up like the others and the lines already sung leave the view
     // instead of staying visible above them.
-    var viewportHeightPx by remember { mutableIntStateOf(0) }
-    val endRoom =
-        with(density) { viewportHeightPx.toDp() } - topPadding - with(density) { anchorPx.toDp() }
-    val bottomPadding = maxOf(lerp(16.dp + navBottom, openBottomPadding, fraction), endRoom)
+    val viewportHeightPx = remember { intArrayOf(0) }
+    val listPadding =
+        remember(density, navBottom, openBottomPadding, fullAnchorDrop) {
+            val top = { lerp(2.dp, 8.dp, openness()) }
+            CardListPadding(
+                top = top,
+                bottom = {
+                    val endRoom = with(density) { (viewportHeightPx[0] - anchorPx()).toDp() } - top()
+                    maxOf(lerp(16.dp + navBottom, openBottomPadding, openness()), endRoom)
+                },
+            )
+        }
 
     Box(modifier = modifier.fillMaxSize()) {
     LazyColumn(
         state = listState,
         userScrollEnabled = interactive,
-        contentPadding =
-            PaddingValues(
-                start = sidePadding,
-                end = sidePadding,
-                top = topPadding,
-                bottom = bottomPadding,
-            ),
-        modifier = Modifier.fillMaxSize().onSizeChanged { viewportHeightPx = it.height },
+        contentPadding = listPadding,
+        modifier =
+            Modifier
+                .fillMaxSize()
+                // Noted before the list is measured, which uses it for the room below the last line.
+                .layout { measurable, constraints ->
+                    viewportHeightPx[0] = constraints.maxHeight
+                    val placeable = measurable.measure(constraints)
+                    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                },
     ) {
         items(cardItems) { item ->
             when (item) {
@@ -1318,8 +1451,15 @@ fun CompactLyrics(
                         visible = activeGap == gap,
                         enter = expandVertically() + fadeIn(),
                         exit = fadeOut() + shrinkVertically(),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier =
+                            Modifier
+                                .layout { measurable, constraints ->
+                                    val side = cardSidePadding(openness()).roundToPx()
+                                    val placeable = measurable.measure(constraints.offset(horizontal = -2 * side))
+                                    layout(constraints.maxWidth, placeable.height) { placeable.place(side, 0) }
+                                }.fillMaxWidth(),
                     ) {
+                        val fraction = openness()
                         val progress =
                             ((position - gap.startMs).toFloat() / (gap.endMs - InterludeEndLeadMs - gap.startMs).coerceAtLeast(1L))
                                 .coerceIn(0f, 1f)
@@ -1340,6 +1480,9 @@ fun CompactLyrics(
                 is CompactItem.Line -> {
                     val index = item.index
                     val line = lines[index]
+                    // While the card opens the text is laid out only at a few sizes (steps) and
+                    // scaled in between, so a frame costs a redraw instead of new text layouts.
+                    val step by remember(index) { derivedStateOf { lineStep(openness(), index) } }
                     // Background vocals light up together with the line they belong to.
                     val active =
                         synced && activeGap == null &&
@@ -1360,32 +1503,35 @@ fun CompactLyrics(
                             line.isBackground -> 0f
                             else -> preferredBias
                         }
-                    val bias = lerp(compactBias, fullBias, fraction)
+                    val biasAt: (Float) -> Float = { lerp(compactBias, fullBias, it) }
                     val textAlign =
-                        when (if (fraction < 0.5f) compactBias else fullBias) {
+                        when (if (step < 0.5f) compactBias else fullBias) {
                             -1f -> TextAlign.Start
                             1f -> TextAlign.End
                             else -> TextAlign.Center
                         }
                     // The line that becomes current grows and brightens smoothly (and the previous
                     // one shrinks back), instead of switching size at once.
-                    val activeness by animateFloatAsState(
+                    val activenessState = animateFloatAsState(
                         targetValue = if (active) 1f else 0f,
                         animationSpec = tween(LineScrollMillis, easing = FastOutSlowInEasing),
                         label = "lineActiveness",
                     )
+                    val activeness by activenessState
+                    // The full-screen lyrics draw every line bold at this size.
+                    val fullSize = if (line.isBackground) FullLyricsTextSize * 0.7f else FullLyricsTextSize
+                    val compactStyleAt: (Float) -> TextStyle = { level ->
+                        when {
+                            line.isBackground -> compactStyles.background
+                            else -> lerp(compactStyles.inactive, compactStyles.active, level)
+                        }
+                    }
                     // The line's style at a given activeness (0 = like the other lines, 1 = current).
                     val styleAt: (Float) -> TextStyle = { level ->
-                        val compactStyle =
-                            when {
-                                line.isBackground -> compactStyles.background
-                                else -> lerp(compactStyles.inactive, compactStyles.active, level)
-                            }
-                        if (fraction == 0f) {
+                        val compactStyle = compactStyleAt(level)
+                        if (step == 0f) {
                             compactStyle
                         } else {
-                            // The full-screen lyrics draw every line bold at this size.
-                            val fullSize = if (line.isBackground) FullLyricsTextSize * 0.7f else FullLyricsTextSize
                             lerp(
                                 compactStyle,
                                 compactStyle.copy(
@@ -1394,7 +1540,7 @@ fun CompactLyrics(
                                     letterSpacing = (-0.5).sp,
                                     fontWeight = FontWeight.Bold,
                                 ),
-                                fraction,
+                                step,
                             )
                         }
                     }
@@ -1416,7 +1562,7 @@ fun CompactLyrics(
                                     else -> 0.08f
                                 }
                         }
-                    val dimAlpha = lerp(compactDim, fullDim, fraction)
+                    val dimAlpha = { lerp(compactDim, fullDim, openness()) }
                     // Lyrics blur: lines get softer the farther they are from the current one. It
                     // switches off while the lyrics no longer follow the song (after a manual
                     // scroll) and comes back once they are re-synced.
@@ -1452,7 +1598,7 @@ fun CompactLyrics(
                         animationSpec = tween(LineScrollMillis, easing = FastOutSlowInEasing),
                         label = "lineBlurFull",
                     )
-                    val blurRadius = lerp(compactBlur, fullBlur, fraction) * lyricsBlurStrength
+                    val blurRadius = lerp(compactBlur, fullBlur, step) * lyricsBlurStrength
                     val words = line.words
                     // Word-timed lines show the same text whether they are sweeping or not, so a
                     // line that stops being current never wraps differently once its fade ends.
@@ -1461,6 +1607,7 @@ fun CompactLyrics(
                     // row at some point, which made its height, and every line after it, jump in
                     // the middle of the slide: the new line overshot and slid back. The height now
                     // moves evenly from the size the line has at rest to the size it ends with.
+                    val rowWidth = remember { intArrayOf(0) }
                     val textModifier =
                         Modifier
                             .layout { measurable, constraints ->
@@ -1477,10 +1624,32 @@ fun CompactLyrics(
                                     placeable.place(0, (height - placeable.height) / 2)
                                 }
                             }.fillMaxWidth()
-                            .wrapContentWidth(BiasAlignment.Horizontal(bias))
+                            .wrapContentWidth(BiasAlignment.Horizontal(biasAt(step)))
+                            .noteWidth(rowWidth)
+                    val topGap: (Float) -> Dp = {
+                        lerp(5.dp, if (line.isBackground) 0.dp else FullLineGap + 12.dp, it)
+                    }
+                    val bottomGap: (Float) -> Dp = { lerp(5.dp, if (line.isBackground) 2.dp else 12.dp, it) }
+                    val sweeping = synced && !words.isNullOrEmpty() && (active || activeness > 0.01f)
+                    val textAlpha = {
+                        if (!synced) 1f else dimAlpha().let { it + (1f - it) * activenessState.value }
+                    }
                     Box(
                         modifier =
                             Modifier
+                                .growWithCard(
+                                    step = step,
+                                    openness = openness,
+                                    textSizeAt = { at ->
+                                        lerp(compactStyleAt(activenessState.value).fontSize.value, fullSize, at)
+                                    },
+                                    topGap = topGap,
+                                    bottomGap = bottomGap,
+                                    biasAt = biasAt,
+                                    textWidth = rowWidth,
+                                    // The sweeping line has its own two shades, drawn in the text.
+                                    alpha = if (sweeping) null else textAlpha,
+                                )
                                 .lineBlur(blurRadius)
                                 .then(
                                     if (interactive && synced) {
@@ -1497,18 +1666,19 @@ fun CompactLyrics(
                                 ).graphicsLayer {
                                     // The current line grows a touch in the opened lyrics (where all
                                     // lines share one size): noticeable, but not obvious.
-                                    val grow = if (modern) 1f else 1f + 0.045f * activeness * fraction
+                                    val level = activenessState.value
+                                    val grow = if (modern || level == 0f) 1f else 1f + 0.045f * level * openness()
                                     scaleX = grow
                                     scaleY = grow
-                                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin((bias + 1f) / 2f, 0.5f)
+                                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin((biasAt(step) + 1f) / 2f, 0.5f)
                                 }.padding(
-                                    top = lerp(5.dp, if (line.isBackground) 0.dp else FullLineGap + 12.dp, fraction),
-                                    bottom = lerp(5.dp, if (line.isBackground) 2.dp else 12.dp, fraction),
+                                    top = topGap(step),
+                                    bottom = bottomGap(step),
                                 ),
                     ) {
                         // A line that stops being current keeps its word fill while it fades, so
                         // the part not sung yet never lights up for a moment.
-                        if (synced && !words.isNullOrEmpty() && (active || activeness > 0.01f)) {
+                        if (sweeping && words != null) {
                             SweepingWordsLine(
                                 words = words,
                                 sungAlpha = { if (active) 1f else activeness },
@@ -1521,11 +1691,11 @@ fun CompactLyrics(
                                 modifier = textModifier,
                             )
                         } else {
-                            Text(
+                            BasicText(
                                 text = shownText,
-                                style = style,
-                                color = color.copy(alpha = if (!synced) 1f else dimAlpha + (1f - dimAlpha) * activeness),
-                                textAlign = textAlign,
+                                style = style.copy(textAlign = textAlign),
+                                // While the card moves, the line's layer carries the opacity.
+                                color = { if (atRest.value) color.copy(alpha = textAlpha()) else color },
                                 modifier = textModifier,
                             )
                         }
@@ -1533,37 +1703,55 @@ fun CompactLyrics(
                     // Under the line: its romanized form, then its translation.
                     val romanized by line.romanizedTextFlow.collectAsStateWithLifecycle()
                     romanized?.let { text ->
+                        val romanizedWidth = remember { intArrayOf(0) }
                         Text(
                             text = text,
                             style = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = lerp(14f, 18f, fraction).sp,
+                                fontSize = lerp(14f, 18f, step).sp,
                                 fontWeight = FontWeight.SemiBold,
                             ),
                             color = color.copy(alpha = if (active) 0.8f else 0.5f),
                             textAlign = textAlign,
                             modifier =
                                 Modifier
-                                    .fillMaxWidth()
+                                    .growWithCard(
+                                        step = step,
+                                        openness = openness,
+                                        textSizeAt = { lerp(14f, 18f, it) },
+                                        bottomGap = { lerp(2.dp, 4.dp, it) },
+                                        biasAt = biasAt,
+                                        textWidth = romanizedWidth,
+                                    ).fillMaxWidth()
                                     // Blurred together with its own line.
                                     .lineBlur(blurRadius)
-                                    .wrapContentWidth(BiasAlignment.Horizontal(bias))
-                                    .padding(bottom = lerp(2.dp, 4.dp, fraction)),
+                                    .wrapContentWidth(BiasAlignment.Horizontal(biasAt(step)))
+                                    .noteWidth(romanizedWidth)
+                                    .padding(bottom = lerp(2.dp, 4.dp, step)),
                         )
                     }
                     val translated by line.translatedTextFlow.collectAsStateWithLifecycle()
                     translated?.takeIf { it.isNotBlank() }?.let { text ->
+                        val translatedWidth = remember { intArrayOf(0) }
                         Text(
                             text = text,
-                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = lerp(14f, 18f, fraction).sp),
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = lerp(14f, 18f, step).sp),
                             color = color.copy(alpha = if (active) 0.75f else 0.5f),
                             textAlign = textAlign,
                             modifier =
                                 Modifier
-                                    .fillMaxWidth()
+                                    .growWithCard(
+                                        step = step,
+                                        openness = openness,
+                                        textSizeAt = { lerp(14f, 18f, it) },
+                                        bottomGap = { lerp(4.dp, 8.dp, it) },
+                                        biasAt = biasAt,
+                                        textWidth = translatedWidth,
+                                    ).fillMaxWidth()
                                     // Blurred together with its own line.
                                     .lineBlur(blurRadius)
-                                    .wrapContentWidth(BiasAlignment.Horizontal(bias))
-                                    .padding(bottom = lerp(4.dp, 8.dp, fraction)),
+                                    .wrapContentWidth(BiasAlignment.Horizontal(biasAt(step)))
+                                    .noteWidth(translatedWidth)
+                                    .padding(bottom = lerp(4.dp, 8.dp, step)),
                         )
                     }
                 }
@@ -1574,6 +1762,111 @@ fun CompactLyrics(
 }
 
 private const val AutoReturnMillis = 5000L
+
+/** Side margin of the lyrics, from the small card (0) to the opened one (1). */
+private fun cardSidePadding(at: Float): Dp = lerp(24.dp, PlayerHorizontalPadding, at)
+
+/** List padding that follows the card while it opens; it is read only when the list is measured. */
+private class CardListPadding(
+    private val side: Dp = 0.dp,
+    private val top: () -> Dp,
+    private val bottom: () -> Dp,
+) : PaddingValues {
+    override fun calculateLeftPadding(layoutDirection: LayoutDirection): Dp = side
+
+    override fun calculateRightPadding(layoutDirection: LayoutDirection): Dp = side
+
+    override fun calculateTopPadding(): Dp = top()
+
+    override fun calculateBottomPadding(): Dp = bottom()
+}
+
+/**
+ * Hands on where the current line sits, before this frame's layout, so the lines follow the finger
+ * without lagging. On its own, so that only this runs again on every frame.
+ */
+@Composable
+private fun FollowAnchor(
+    anchorPx: () -> Int,
+    onAnchor: (Int) -> Unit,
+) {
+    val anchor = anchorPx()
+    SideEffect { onAnchor(anchor) }
+}
+
+// Sizes a line's text is laid out at while the card opens (besides the small one).
+private const val LineSteps = 5
+
+/**
+ * The step (0..1) a line is laid out at when the card is opened by [openness]. Rounded up, so in
+ * between the text is scaled down a little and stays sharp. Neighbouring lines change step at
+ * slightly different moments, which spreads the work over several frames.
+ */
+private fun lineStep(
+    openness: Float,
+    index: Int,
+): Float =
+    when {
+        openness <= 0f -> 0f
+        openness >= 1f -> 1f
+        else -> ceil((openness - (index % 4) * 0.012f).coerceAtLeast(0f) * LineSteps) / LineSteps
+    }
+
+/** Keeps the width of the text itself for [growWithCard]. */
+private fun Modifier.noteWidth(into: IntArray): Modifier =
+    layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints)
+        into[0] = placeable.width
+        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
+
+/**
+ * Shows a lyric line that is laid out at [step] at the exact size and place it has when the card is
+ * opened by [openness]. In between, the finished line is kept as a picture and only scaled and
+ * moved. Gaps, side margin and position in the row follow the card exactly.
+ */
+private fun Modifier.growWithCard(
+    step: Float,
+    openness: () -> Float,
+    textSizeAt: (Float) -> Float,
+    topGap: (Float) -> Dp = { 0.dp },
+    bottomGap: (Float) -> Dp,
+    biasAt: (Float) -> Float,
+    textWidth: IntArray,
+    alpha: (() -> Float)? = null,
+): Modifier =
+    layout { measurable, constraints ->
+        val at = openness()
+        val innerWidth = (constraints.maxWidth - 2 * cardSidePadding(step).roundToPx()).coerceAtLeast(0)
+        val bleedX = LineBlurBleed.roundToPx()
+        val bleedY = LineLayerBleed.roundToPx()
+        val placeable =
+            measurable.measure(androidx.compose.ui.unit.Constraints.fixedWidth(innerWidth + 2 * bleedX))
+        val innerHeight = placeable.height - 2 * bleedY
+        if (at <= 0f || at >= 1f) {
+            return@layout layout(constraints.maxWidth, innerHeight) {
+                placeable.place(cardSidePadding(step).roundToPx() - bleedX, -bleedY)
+            }
+        }
+        val scale = textSizeAt(at) / textSizeAt(step)
+        val textHeight = innerHeight - topGap(step).roundToPx() - bottomGap(step).roundToPx()
+        val height = textHeight * scale + topGap(at).toPx() + bottomGap(at).toPx()
+        layout(constraints.maxWidth, height.roundToInt()) {
+            placeable.placeWithLayer(0, 0) {
+                val side = cardSidePadding(at).toPx()
+                val stepLeft = (biasAt(step) + 1f) / 2f * (innerWidth - textWidth[0])
+                val left = side + (biasAt(at) + 1f) / 2f * (constraints.maxWidth - 2 * side - textWidth[0] * scale)
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
+                scaleX = scale
+                scaleY = scale
+                translationX = left - (bleedX + stepLeft) * scale
+                translationY = topGap(at).toPx() - (bleedY + topGap(step).roundToPx()) * scale
+                this.alpha = alpha?.invoke() ?: 1f
+                compositingStrategy = CompositingStrategy.Offscreen
+            }
+        }
+        // Room around the line inside its picture, so its blur isn't cut off.
+    }.padding(horizontal = LineBlurBleed, vertical = LineLayerBleed)
 
 /** A word-timed line's text, built the same way [SweepingWordsLine] builds it. */
 private fun wordsLineText(words: List<WordTimestamp>): String =
@@ -1748,7 +2041,8 @@ internal fun SweepingWordsLine(
     words: List<WordTimestamp>,
     positionMsProvider: () -> Long,
     color: Color,
-    dimAlpha: Float,
+    // Read only while drawing.
+    dimAlpha: () -> Float,
     style: TextStyle,
     textAlign: TextAlign,
     modifier: Modifier = Modifier,
@@ -1773,11 +2067,10 @@ internal fun SweepingWordsLine(
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val edgeWidthPx = with(LocalDensity.current) { SweepEdgeWidth.toPx() }
 
-    Text(
+    BasicText(
         text = built.first,
-        style = style,
-        color = color.copy(alpha = dimAlpha),
-        textAlign = textAlign,
+        style = style.copy(textAlign = textAlign),
+        color = { color.copy(alpha = dimAlpha()) },
         onTextLayout = { layout = it },
         modifier =
             modifier
@@ -1878,7 +2171,7 @@ internal fun SweepingWordsLine(
                             )
                             clipRect(box.left, box.top, box.right, box.bottom)
                         }) {
-                            drawText(textLayout, color = color.copy(alpha = dimAlpha))
+                            drawText(textLayout, color = color.copy(alpha = dimAlpha()))
                             // The sung part of the letter: one gradient, never thin strips (see above).
                             val edgeEnd = letter.fillX.coerceAtMost(letter.wordRight)
                             if (edgeEnd - box.left >= 1f) {
@@ -1978,6 +2271,7 @@ private val LyricsBlurStep = 1.3.dp
 
 // Room the line blur gets past the sides of a line, so it can spread out there.
 private val LineBlurBleed = 40.dp
+private val LineLayerBleed = 24.dp
 
 /**
  * Blurs a lyric line (or its romanized / translated text) by [radius]. The blur layer reaches

@@ -1031,6 +1031,8 @@ fun BottomSheetPlayer(
     // Distance from the card's top to the top of the screen, i.e. the drag that fully opens it.
     var cardTravelPx by remember { mutableFloatStateOf(1f) }
     var cardPage by remember { mutableIntStateOf(LyricsPage) }
+    // Not compared directly in the UI below: that would rebuild the player on every frame of the drag.
+    val cardOpening by remember { derivedStateOf { cardExpand > 0f } }
     val cardExpandScope = rememberCoroutineScope()
     // Kept at 1: the full queue sheet is no longer opened from the card.
     val queueFade = remember { Animatable(1f) }
@@ -2645,7 +2647,7 @@ fun BottomSheetPlayer(
                             // them; with the small card, the slider is in the card instead.
                             val isKaraokeOn by Karaoke.isOn.collectAsStateWithLifecycle()
                             KaraokePanel(
-                                visible = isKaraokeOn && cardPage == LyricsPage && cardExpand > 0f,
+                                visible = isKaraokeOn && cardPage == LyricsPage && cardOpening,
                                 songId = mediaMetadata?.id,
                                 contentColor = TextBackgroundColor,
                                 modifier =
@@ -2703,6 +2705,7 @@ fun BottomSheetPlayer(
                             onOpenFullLyrics = { openCardFull(LyricsPage) },
                             onPageChanged = { cardPage = it },
                             expandFraction = { cardExpand },
+                            openTravelPx = { cardTravelPx },
                             openBottomPadding = with(density) { (playbackHeightPx + navBottomPx).toDp() } + 24.dp,
                             openBottomCoverPx = {
                                 val controlsPx = playbackHeightPx + vocalSliderPx + navBottomPx + with(density) { 12.dp.toPx() }
@@ -2790,7 +2793,7 @@ fun BottomSheetPlayer(
                     }
                     // Header of the opened card: dragging it down closes the card (following the
                     // finger), and the chevron closes it too. The art and title sit underneath.
-                    if (cardExpand > 0f) {
+                    if (cardOpening) {
                         Box(
                             modifier =
                                 Modifier
