@@ -26,8 +26,8 @@
     <string name="karaoke_delete_models_confirm">Delete the karaoke models?</string>
     <string name="karaoke_delete_models_confirm_desc">The models you aren\'t using are deleted. To use one again, you will have to download it again (%1$d MB).</string>
     <string name="karaoke_ahead">Separate vocals ahead of time</string>
-    <string name="karaoke_ahead_desc">AI prepares the playing and upcoming songs even while karaoke is off, so karaoke is ready at once. Can use a lot of battery, plus internet data. Paused while battery optimization is active</string>
+    <string name="karaoke_ahead_desc">AI prepares the playing and upcoming songs even while karaoke is off. Can use a lot of battery, plus internet data. Paused while battery optimization is active</string>
     <string name="karaoke_ahead_needs_ai">Only for the AI models. Without AI, karaoke needs no preparation</string>
     <string name="karaoke_ahead_count">Songs to prepare ahead: %1$d</string>
-    <string name="karaoke_ahead_count_desc">How many upcoming songs in the queue get their vocals separated early. Each takes about 75 MB of temporary storage</string>
+    <string name="karaoke_ahead_count_desc">How many upcoming songs in the queue get their vocals separated early</string>
 </resources>
