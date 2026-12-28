@@ -5,6 +5,11 @@
 
 package com.metrolist.music.ui.screens.playlist
 
+import com.metrolist.music.ui.utils.sharedCoverTarget
+import com.metrolist.music.ui.utils.listCoverKey
+import com.metrolist.music.ui.component.pageTopBarBackground
+import com.metrolist.music.ui.component.pageTopBarGlass
+import com.metrolist.music.ui.theme.pageTintBackground
 import com.metrolist.music.ui.component.collapsingTitleAnchor
 import com.metrolist.music.ui.component.ExpandingSearchField
 import com.metrolist.music.ui.component.ListPlayButton
@@ -209,7 +214,7 @@ fun CachePlaylistScreen(
 
     TintedPageColors(tint, glassUrl = if (pageGlass) pageGlassUrl else null) {
         Box(
-            modifier = Modifier.fillMaxSize().background(tint),
+            modifier = Modifier.fillMaxSize().pageTintBackground(tint),
         ) {
             if (pageGlass) com.metrolist.music.ui.component.PageGlassBackground(pageGlassUrl)
             LazyColumn(
@@ -242,6 +247,7 @@ fun CachePlaylistScreen(
                                 songs = filteredSongs,
                                 context = context,
                                 menuState = menuState,
+                                coverKey = listCoverKey("cache_playlist/cached"),
                                 modifier = Modifier.animateItem()
                             )
                             }
@@ -368,16 +374,20 @@ fun CachePlaylistScreen(
 
             // An edge-to-edge cover shows through the top bar until the title scrolls under it.
             val pageOverCover = com.metrolist.music.ui.component.rememberPageEdgeToEdgeCover() && !titleState.titleHidden
-            val pageTopBarGlassAlpha = com.metrolist.music.ui.component.pageTopBarGlassAlpha(pageOverCover)
             if (pageGlass) {
                 com.metrolist.music.ui.component.PageGlassBackground(
                     pageGlassUrl,
-                    modifier = Modifier.graphicsLayer { alpha = pageTopBarGlassAlpha },
+                    modifier = Modifier.pageTopBarGlass(pageOverCover),
                     topBarOnly = true,
                 )
             }
             TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = com.metrolist.music.ui.component.pageTopBarColor(tint, pageGlass, pageOverCover), scrolledContainerColor = com.metrolist.music.ui.component.pageTopBarColor(tint, pageGlass, pageOverCover)),
+                modifier = Modifier.pageTopBarBackground(tint, pageGlass, pageOverCover),
+                colors =
+                    TopAppBarDefaults.topAppBarColors(
+                        containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                        scrolledContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+                    ),
                 title = {
                     when {
                         inSelectMode -> {
@@ -478,6 +488,7 @@ private fun CachePlaylistHeader(
     songs: List<Song>,
     context: android.content.Context,
     menuState: com.metrolist.music.ui.component.MenuState,
+    coverKey: String,
     modifier: Modifier = Modifier
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
@@ -493,7 +504,7 @@ private fun CachePlaylistHeader(
         Box(
             modifier = Modifier.padding(top = 8.dp, bottom = 20.dp)
         ) {
-            FourCoverArt(covers = songs.take(4).map { it.thumbnailUrl })
+            FourCoverArt(covers = songs.take(4).map { it.thumbnailUrl }, sharedElement = Modifier.sharedCoverTarget(coverKey))
         }
 
         // Playlist Name

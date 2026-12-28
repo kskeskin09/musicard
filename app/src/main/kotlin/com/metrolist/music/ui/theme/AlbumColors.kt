@@ -12,6 +12,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
@@ -19,6 +21,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -149,9 +153,12 @@ fun PrefetchCoverColor(url: String?) {
 /**
  * The page tint for [target]: jumps straight to the color when it is known right away (or within
  * a moment of opening the page), and only fades when the color arrives later.
+ *
+ * Returned as a state, to be read while drawing: a page read it while composing, so the whole page
+ * was built again on every frame of the fade, right while it was opening.
  */
 @Composable
-fun rememberPageTint(target: Color, ready: Boolean): Color {
+fun rememberPageTint(target: Color, ready: Boolean): State<Color> {
     // While the page is opening the tint follows the target directly; after that it fades.
     var fading by remember { mutableStateOf(false) }
     val animatable = remember { androidx.compose.animation.Animatable(target) }
@@ -173,7 +180,7 @@ fun rememberPageTint(target: Color, ready: Boolean): Color {
         }
         animatable.animateTo(target, androidx.compose.animation.core.tween(600))
     }
-    return if (fading) animatable.value else target
+    return remember { derivedStateOf { if (fading) animatable.value else latestTarget } }
 }
 
 private suspend fun loadCoverColor(
@@ -250,7 +257,7 @@ fun pageTintFor(
 
 /** The page color for the cover at [url], ready on the first frame when it is already known. */
 @Composable
-fun rememberCoverPageTint(url: String?): Color {
+fun rememberCoverPageTint(url: String?): State<Color> {
     val pageBackground = MaterialTheme.colorScheme.background
     val cover = rememberPageCoverColor(url)
     return rememberPageTint(target = pageTintFor(cover, pageBackground), ready = cover != null)
@@ -261,21 +268,25 @@ fun raisedPageColor(base: Color): Color =
     if (base.luminance() < 0.5f) lerp(base, Color.White, 0.14f) else lerp(base, Color.Black, 0.09f)
 
 /** The raised color of the page the content sits on; set by pages that are tinted. */
-val LocalPageRaisedColor = compositionLocalOf<Color?> { null }
+val LocalPageRaisedColor = compositionLocalOf<State<Color>?> { null }
 
 /** Color of the playing song's row and of the round buttons on a page. */
 @Composable
-fun pageRaisedColor(): Color = LocalPageRaisedColor.current ?: raisedPageColor(MaterialTheme.colorScheme.background)
+fun pageRaisedColor(): Color = LocalPageRaisedColor.current?.value ?: raisedPageColor(MaterialTheme.colorScheme.background)
+
+/** Fills the page with its [tint], following it without composing the page again. */
+fun Modifier.pageTintBackground(tint: State<Color>): Modifier = drawBehind { drawRect(tint.value) }
 
 /** Gives everything inside the raised color that belongs to a page tinted [tint]. */
 @Composable
 fun TintedPageColors(
-    tint: Color,
+    tint: State<Color>,
     glassUrl: String? = null,
     content: @Composable () -> Unit,
 ) {
     PageFadeColors.Register(tint, glassUrl)
-    CompositionLocalProvider(LocalPageRaisedColor provides raisedPageColor(tint), content = content)
+    val raised = remember(tint) { derivedStateOf { raisedPageColor(tint.value) } }
+    CompositionLocalProvider(LocalPageRaisedColor provides raised, content = content)
 }
 
 /**
@@ -284,8 +295,9 @@ fun TintedPageColors(
  * are on screen during a page change.
  */
 object PageFadeColors {
-    private class Entry(color: Color, glassUrl: String?) {
-        var color by mutableStateOf(color)
+    private class Entry(tint: State<Color>, glassUrl: String?) {
+        var tint by mutableStateOf(tint)
+        val color: Color get() = tint.value
 
         // The cover blurred behind the page when it uses the Glass background.
         var glassUrl by mutableStateOf(glassUrl)
@@ -295,7 +307,7 @@ object PageFadeColors {
 
         // How far the page is shown (0..1), following its own enter / exit animation, so the
         // colors change together with the page instead of before it.
-        var shownState by mutableStateOf<androidx.compose.runtime.State<Float>?>(null)
+        var shownState by mutableStateOf<State<Float>?>(null)
         val shown: Float get() = shownState?.value ?: 1f
 
         // The page's animation is heading away from the screen (also while a back gesture drags it).
@@ -328,21 +340,20 @@ object PageFadeColors {
     }
 
     /** The cover behind the page on screen when it uses the Glass background, else null. */
-    val currentGlassUrl: String?
-        get() {
-            val shown = entries.lastOrNull { !it.goingAway }
-            val leaving = entries.lastOrNull { it.goingAway }
-            // A glass can't be blended, so it switches halfway through the page change.
-            return when {
-                shown != null && (leaving == null || shown.shown >= 0.5f) -> shown.glassUrl
-                leaving != null && leaving.shown >= 0.5f -> leaving.glassUrl
-                else -> shown?.glassUrl
-            }
+    val currentGlassUrl: String? by derivedStateOf {
+        val shown = entries.lastOrNull { !it.goingAway }
+        val leaving = entries.lastOrNull { it.goingAway }
+        // A glass can't be blended, so it switches halfway through the page change.
+        when {
+            shown != null && (leaving == null || shown.shown >= 0.5f) -> shown.glassUrl
+            leaving != null && leaving.shown >= 0.5f -> leaving.glassUrl
+            else -> shown?.glassUrl
         }
+    }
 
     @Composable
     fun Register(
-        tint: Color,
+        tint: State<Color>,
         glassUrl: String? = null,
     ) {
         val entry = remember { Entry(tint, glassUrl) }
@@ -354,7 +365,7 @@ object PageFadeColors {
             ) { if (it == androidx.compose.animation.EnterExitState.Visible) 1f else 0f }
         val exiting = transition != null && transition.targetState != androidx.compose.animation.EnterExitState.Visible
         SideEffect {
-            entry.color = tint
+            entry.tint = tint
             entry.glassUrl = glassUrl
             entry.shownState = shownState
             entry.exiting = exiting

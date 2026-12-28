@@ -5,6 +5,12 @@
 
 package com.metrolist.music.ui.screens.playlist
 
+import com.metrolist.music.ui.utils.rememberCoverRequest
+import com.metrolist.music.ui.utils.sharedCoverTarget
+import com.metrolist.music.ui.utils.playlistCoverKey
+import com.metrolist.music.ui.component.pageTopBarBackground
+import com.metrolist.music.ui.component.pageTopBarGlass
+import com.metrolist.music.ui.theme.pageTintBackground
 import com.metrolist.music.ui.component.ExpandingSearchField
 import com.metrolist.music.ui.component.ListPlayButton
 import com.metrolist.music.ui.theme.TintedPageColors
@@ -527,7 +533,7 @@ fun LocalPlaylistScreen(
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .background(tint),
+                    .pageTintBackground(tint),
         ) {
             if (pageGlass) com.metrolist.music.ui.component.PageGlassBackground(pageGlassUrl)
             LazyColumn(
@@ -551,7 +557,11 @@ fun LocalPlaylistScreen(
                                 LocalPlaylistHeader(
                                     playlist = playlist,
                                     songs = songs,
-                                    coverThumbnails = mutableSongs.take(4).map { it.song.song.thumbnailUrl },
+                                    // Until the songs are read, the collage of the tapped card.
+                                    coverThumbnails =
+                                        mutableSongs.take(4).map { it.song.song.thumbnailUrl }.ifEmpty {
+                                            com.metrolist.music.ui.component.PlaylistCollageCache[playlist.id].orEmpty()
+                                        },
                                     onlinePlaylist = onlinePlaylist,
                                     onShowEditDialog = { showEditDialog = true },
                                     onShowRemoveDownloadDialog = { showRemoveDownloadDialog = true },
@@ -870,11 +880,10 @@ fun LocalPlaylistScreen(
 
             // An edge-to-edge cover shows through the top bar until the title scrolls under it.
             val pageOverCover = com.metrolist.music.ui.component.rememberPageEdgeToEdgeCover() && !titleState.titleHidden
-            val pageTopBarGlassAlpha = com.metrolist.music.ui.component.pageTopBarGlassAlpha(pageOverCover)
             if (pageGlass) {
                 com.metrolist.music.ui.component.PageGlassBackground(
                     pageGlassUrl,
-                    modifier = Modifier.graphicsLayer { alpha = pageTopBarGlassAlpha },
+                    modifier = Modifier.pageTopBarGlass(pageOverCover),
                     topBarOnly = true,
                 )
             }
@@ -972,10 +981,11 @@ fun LocalPlaylistScreen(
                         }
                     }
                 },
+                modifier = Modifier.pageTopBarBackground(tint, pageGlass, pageOverCover),
                 colors =
                     TopAppBarDefaults.topAppBarColors(
-                        containerColor = com.metrolist.music.ui.component.pageTopBarColor(tint, pageGlass, pageOverCover),
-                        scrolledContainerColor = com.metrolist.music.ui.component.pageTopBarColor(tint, pageGlass, pageOverCover),
+                        containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                        scrolledContainerColor = androidx.compose.ui.graphics.Color.Transparent,
                     ),
             )
 
@@ -1189,9 +1199,11 @@ fun LocalPlaylistHeader(
             // The playlist's own cover, or a collage of the first four songs in the current order
             // (empty squares stay black). The cover is changed from "Edit playlist" in the menu.
             val ownCover = overrideThumbnail.value ?: playlist.coverUrl
+            val sharedElement = Modifier.sharedCoverTarget(playlistCoverKey(playlist.id))
             when {
                 ownCover == null && coverThumbnails.isEmpty() -> {
                     com.metrolist.music.ui.component.PageCoverFrame(
+                        sharedElement = sharedElement,
                         shadow = 16.dp,
                         color = MaterialTheme.colorScheme.surfaceVariant,
                         pullUp = 16.dp,
@@ -1212,11 +1224,12 @@ fun LocalPlaylistHeader(
 
                 ownCover != null -> {
                     com.metrolist.music.ui.component.PageCoverFrame(
+                        sharedElement = sharedElement,
                         color = MaterialTheme.colorScheme.surface,
                         pullUp = 16.dp,
                     ) {
                         AsyncImage(
-                            model = ownCover,
+                            model = rememberCoverRequest(ownCover),
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),
@@ -1226,6 +1239,7 @@ fun LocalPlaylistHeader(
 
                 else -> {
                     com.metrolist.music.ui.component.PageCoverFrame(
+                        sharedElement = sharedElement,
                         color = androidx.compose.ui.graphics.Color.Black,
                         pullUp = 16.dp,
                     ) {
@@ -1239,7 +1253,7 @@ fun LocalPlaylistHeader(
                                 val thumbnail = coverThumbnails.getOrNull(index)
                                 if (thumbnail != null) {
                                     AsyncImage(
-                                        model = thumbnail,
+                                        model = rememberCoverRequest(thumbnail),
                                         contentDescription = null,
                                         contentScale = ContentScale.Crop,
                                         modifier =

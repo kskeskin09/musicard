@@ -1,5 +1,6 @@
 package com.metrolist.music.ui.component
 
+import com.metrolist.music.ui.utils.coverSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -50,7 +51,7 @@ fun SpeedDialGridItem(
             isActive = isActive,
             isPlaying = isPlaying,
             shape = RoundedCornerShape(ThumbnailCornerRadius),
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.coverSource(item).fillMaxSize()
         )
 
         // Gradient Overlay for Text Readability and Icon Contrast

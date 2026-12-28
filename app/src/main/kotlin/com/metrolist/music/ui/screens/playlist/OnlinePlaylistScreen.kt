@@ -5,6 +5,10 @@
 
 package com.metrolist.music.ui.screens.playlist
 
+import com.metrolist.music.ui.utils.rememberCoverRequest
+import com.metrolist.music.ui.utils.sharedCoverTarget
+import com.metrolist.music.ui.utils.playlistCoverKey
+import com.metrolist.music.ui.utils.PlaylistCoverPreviewCache
 import com.metrolist.music.ui.component.UnavailableSongListItem
 import com.metrolist.music.ui.component.collapsingTitleAnchor
 import com.metrolist.music.ui.component.ExpandingSearchField
@@ -232,7 +236,27 @@ fun OnlinePlaylistScreen(
             contentPadding = LocalPlayerAwareWindowInsets.current.union(WindowInsets.ime).asPaddingValues(),
         ) {
             if (playlist == null || songs.isEmpty()) {
-                if (isLoading) {
+                val previewCover = PlaylistCoverPreviewCache[viewModel.playlistId]
+                if (isLoading && previewCover != null) {
+                    // Until the playlist is loaded, the cover from the tapped card already sits in
+                    // its place, so it can grow straight into it.
+                    item(key = "playlist_header") {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 20.dp),
+                            contentAlignment = Alignment.TopCenter,
+                        ) {
+                            OnlinePlaylistCover(playlistId = viewModel.playlistId, thumbnail = previewCover)
+                        }
+                    }
+                    item(key = "loading_placeholder") {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(32.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            ContainedLoadingIndicator()
+                        }
+                    }
+                } else if (isLoading) {
                     item(key = "loading_placeholder") {
                         Box(
                             modifier =
@@ -287,6 +311,7 @@ fun OnlinePlaylistScreen(
                         item(key = "playlist_header") {
                             com.metrolist.music.ui.component.ProvideCollapsingTitle(titleState) {
                             OnlinePlaylistHeader(
+                                playlistId = viewModel.playlistId,
                                 playlist = playlist,
                                 songs = songs,
                                 dbPlaylist = dbPlaylist,
@@ -519,8 +544,46 @@ fun OnlinePlaylistScreen(
     }
 }
 
+/** The page's cover; the cover of the card it was opened from grows into it. */
+@Composable
+private fun OnlinePlaylistCover(
+    playlistId: String,
+    thumbnail: String?,
+) {
+    val shape = RoundedCornerShape(3.dp)
+    Surface(
+        modifier =
+            Modifier
+                .sharedCoverTarget(playlistCoverKey(playlistId))
+                .size(240.dp)
+                .shadow(
+                    elevation = 24.dp,
+                    shape = shape,
+                    spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f),
+                ),
+        shape = shape,
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            // The card's cover (already loaded) under the sharp one while that loads.
+            AsyncImage(
+                model = rememberCoverRequest(PlaylistCoverPreviewCache[playlistId]?.resize(544, 544)),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            AsyncImage(
+                model = ImageRequest.Builder(LocalContext.current).data(thumbnail?.resize(1080, 1080)).build(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
 @Composable
 private fun OnlinePlaylistHeader(
+    playlistId: String,
     playlist: PlaylistItem,
     songs: List<SongItem>,
     dbPlaylist: Playlist?,
@@ -544,24 +607,7 @@ private fun OnlinePlaylistHeader(
                 .padding(top = 8.dp, bottom = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Surface(
-            modifier =
-                Modifier
-                    .size(240.dp)
-                    .shadow(
-                        elevation = 24.dp,
-                        shape = RoundedCornerShape(3.dp),
-                        spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f),
-                    ),
-            shape = RoundedCornerShape(3.dp),
-        ) {
-            AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current).data(playlist.thumbnail?.resize(1080, 1080)).build(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
+        OnlinePlaylistCover(playlistId = playlistId, thumbnail = playlist.thumbnail)
 
         Spacer(modifier = Modifier.height(20.dp))
 

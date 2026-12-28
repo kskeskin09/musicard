@@ -52,7 +52,8 @@ private val FullCardHeight = 196.dp
 /**
  * The Home card that opens Wrap, about as tall as three Quick picks rows. Shown from December 1
  * to December 31. Once Wrap is ready it shows the year's top covers. After Wrap was opened it
- * shrinks to a third of its height until the next December.
+ * shrinks to a third of its height until the next December. People who played nothing from January 1
+ * to November 30 don't get the card at all.
  */
 @Composable
 fun WrapHomeCard(
@@ -60,6 +61,8 @@ fun WrapHomeCard(
     viewModel: WrapViewModel = hiltViewModel(),
 ) {
     val year = WrapAvailability.year()
+    // Nothing to look back at: no card without a play in the months Wrap covers.
+    if (viewModel.hasPlays.collectAsState().value != true) return
     // Known a moment after the app starts; drawing nothing until then keeps the size from jumping.
     val openedYear = viewModel.openedYear.collectAsState().value ?: return
     if (WrapAvailability.isCardSlim(openedYear)) {

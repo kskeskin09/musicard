@@ -56,7 +56,22 @@ fun rememberPlaylistCollage(playlist: Playlist): List<String?>? {
             .flowOn(Dispatchers.Default)
             .collect { value = it }
     }
+    androidx.compose.runtime.SideEffect { PlaylistCollageCache.put(playlist.id, collage) }
     return collage
+}
+
+/** The collages last shown on cards, so a playlist page shows its cover before its songs are read. */
+object PlaylistCollageCache {
+    private val collages = android.util.LruCache<String, List<String?>>(300)
+
+    operator fun get(playlistId: String): List<String?>? = collages.get(playlistId)
+
+    fun put(
+        playlistId: String,
+        covers: List<String?>,
+    ) {
+        if (covers.isNotEmpty()) collages.put(playlistId, covers)
+    }
 }
 
 /** A 2×2 collage of [covers]; squares without a cover stay black. */

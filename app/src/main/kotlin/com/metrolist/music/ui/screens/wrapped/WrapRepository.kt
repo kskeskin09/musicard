@@ -14,6 +14,7 @@ import com.metrolist.music.utils.dataStore
 import com.metrolist.music.utils.safeDataStoreEdit
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,6 +22,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -67,6 +70,16 @@ constructor(
         context.dataStore.data
             .map { it[WrapOpenedYearKey] ?: 0 }
             .stateIn(scope, SharingStarted.Eagerly, null)
+
+    /**
+     * Whether anything was played in the months this year's Wrap covers, or null until it has been
+     * read. Without a single play there is nothing to show, so Home leaves the card out.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val hasPlays: StateFlow<Boolean?> =
+        flow { emit(WrapAvailability.year()) }
+            .flatMapLatest { year -> database.hasPlays(periodStart(year), WrapAvailability.periodEnd(year).toEpochMillis()) }
+            .stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun markOpened(year: Int) {
         if (openedYear.value == year) return
@@ -164,7 +177,7 @@ constructor(
     private suspend fun load(): WrapUiState {
         val today = LocalDate.now()
         val year = WrapAvailability.year(today)
-        val from = LocalDateTime.of(year, 1, 1, 0, 0).toEpochMillis()
+        val from = periodStart(year)
         // Wrap covers January 1 to November 30. Plays from December 1 on still count everywhere
         // else in the app, but not here.
         val to = WrapAvailability.periodEnd(year).toEpochMillis()
@@ -215,6 +228,8 @@ constructor(
         val pages = WrapSongPicker.pages(stats)
         return WrapUiState.Ready(stats, pages, WrapSongPicker.assign(stats, pages))
     }
+
+    private fun periodStart(year: Int) = LocalDateTime.of(year, 1, 1, 0, 0).toEpochMillis()
 
     private fun LocalDateTime.toEpochMillis() = atZone(ZoneOffset.UTC).toInstant().toEpochMilli()
 

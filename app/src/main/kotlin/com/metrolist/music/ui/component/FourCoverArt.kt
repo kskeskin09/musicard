@@ -18,6 +18,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.metrolist.music.ui.utils.rememberCoverRequest
 
 /** A list's cover made from the covers of its first four songs, 2×2 (one cover with fewer). */
 @Composable
@@ -26,10 +27,13 @@ fun FourCoverArt(
     modifier: Modifier = Modifier,
     size: Dp = Dp.Unspecified,
     corner: Dp = PlayerArtCorner,
+    // See PageCoverFrame.
+    sharedElement: Modifier = Modifier,
 ) {
     // Fills the top of the page edge to edge when that setting is on.
     PageCoverFrame(
         modifier = modifier,
+        sharedElement = sharedElement,
         size = size,
         corner = corner,
         shadow = 0.dp,
@@ -42,7 +46,7 @@ fun FourCoverArt(
                     Row(Modifier.weight(1f)) {
                         listOf(row, row + 1).forEach { index ->
                             AsyncImage(
-                                model = covers[index],
+                                model = rememberCoverRequest(covers[index]),
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.weight(1f).fillMaxSize(),
@@ -53,7 +57,7 @@ fun FourCoverArt(
             }
         } else {
             AsyncImage(
-                model = covers.firstOrNull(),
+                model = rememberCoverRequest(covers.firstOrNull()),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),

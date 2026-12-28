@@ -22,6 +22,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlin.properties.ReadOnlyProperty
@@ -92,6 +94,17 @@ inline fun <reified T : Enum<T>> enumPreference(
     defaultValue: T,
 ) = ReadOnlyProperty<Any?, T> { _, _ -> context.dataStore[key].toEnum(defaultValue) }
 
+/**
+ * The settings as last read. A page starts with them instead of with the default values: it used to
+ * be built with the defaults first and then again a frame later, while it was already opening.
+ */
+@Volatile
+@PublishedApi
+internal var latestPreferences: Preferences? = null
+
+@PublishedApi
+internal fun Context.watchedPreferences(): Flow<Preferences> = dataStore.data.onEach { latestPreferences = it }
+
 @Composable
 fun <T> rememberPreference(
     key: Preferences.Key<T>,
@@ -102,10 +115,10 @@ fun <T> rememberPreference(
 
     val state =
         remember {
-            context.dataStore.data
+            context.watchedPreferences()
                 .map { it[key] ?: defaultValue }
                 .distinctUntilChanged()
-        }.collectAsStateWithLifecycle(defaultValue)
+        }.collectAsStateWithLifecycle(remember { latestPreferences?.get(key) ?: defaultValue })
 
     return remember {
         object : MutableState<T> {
@@ -136,10 +149,10 @@ inline fun <reified T : Enum<T>> rememberEnumPreference(
 
     val state =
         remember {
-            context.dataStore.data
+            context.watchedPreferences()
                 .map { it[key].toEnum(defaultValue = defaultValue) }
                 .distinctUntilChanged()
-        }.collectAsStateWithLifecycle(defaultValue)
+        }.collectAsStateWithLifecycle(remember { latestPreferences?.get(key).toEnum(defaultValue) })
 
     return remember {
         object : MutableState<T> {

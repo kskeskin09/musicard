@@ -7,6 +7,12 @@
 
 package com.metrolist.music
 
+import com.metrolist.music.ui.utils.trackCoverTouches
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.draw.drawBehind
 import com.metrolist.music.ui.utils.resolvedRoute
 import android.Manifest
 import android.annotation.SuppressLint
@@ -949,7 +955,9 @@ class MainActivity : FragmentActivity() {
                         0.dp
                     }
 
-                val navigationBarHeight by animateDpAsState(
+                // Read only while laying out and drawing: it moves on every frame while a page without
+                // the tab bar opens or closes, and reading it here built the whole app again each time.
+                val navigationBarHeight = animateDpAsState(
                     targetValue = if (shouldShowNavigationBar && !showRail) NavigationBarHeight else 0.dp,
                     animationSpec = NavigationBarAnimationSpec,
                     label = "navBarHeight",
@@ -1269,20 +1277,22 @@ class MainActivity : FragmentActivity() {
                     // How far up from the bottom the page darkens / blurs: up to the top of the mini
                     // player (or of the tab bar when no song is loaded) plus the same short lead-in
                     // everywhere, so the fade starts the same distance above it on every page.
-                    val bottomFadeHeight =
-                        run {
-                            val miniPlayerShown = activePlayerConnection != null && !playerBottomSheetState.isDismissed
-                            val fullTabBar = if (slimNav) SlimNavBarHeight else NavigationBarHeight
-                            // Follows the tab bar while it slides in or out.
-                            val tabBar = if (!showRail) fullTabBar * (navigationBarHeight / NavigationBarHeight) else 0.dp
-                            if (!miniPlayerShown && (showRail || !shouldShowNavigationBar)) {
-                                0.dp
-                            } else if (miniPlayerShown) {
-                                bottomInset + tabBar + MiniPlayerBottomSpacing + MiniPlayerHeight + BottomFadeLead
-                            } else {
-                                bottomInset + tabBar + BottomFadeLead
-                            }
+                    val bottomFadeHeight: () -> Dp = {
+                        val miniPlayerShown = activePlayerConnection != null && !playerBottomSheetState.isDismissed
+                        val fullTabBar = if (slimNav) SlimNavBarHeight else NavigationBarHeight
+                        // Follows the tab bar while it slides in or out.
+                        val tabBar = if (!showRail) fullTabBar * (navigationBarHeight.value / NavigationBarHeight) else 0.dp
+                        if (!miniPlayerShown && (showRail || !shouldShowNavigationBar)) {
+                            0.dp
+                        } else if (miniPlayerShown) {
+                            bottomInset + tabBar + MiniPlayerBottomSpacing + MiniPlayerHeight + BottomFadeLead
+                        } else {
+                            bottomInset + tabBar + BottomFadeLead
                         }
+                    }
+                    val bottomFadeShown by remember(bottomFadeHeight) { derivedStateOf { bottomFadeHeight() > 14.dp } }
+                    // Two pages are listed while one page changes into another.
+                    val visiblePages = navController.visibleEntries.collectAsState()
                     // The fade's height on Home (tab bar and mini player both showing); every page
                     // uses Home's curve measured from the top, so it looks the same everywhere.
                     val homeFadeHeight =
@@ -1294,17 +1304,18 @@ class MainActivity : FragmentActivity() {
                             // The header goes at once when a page without it opens, while the old
                             // page is still sliding out; the status bar area keeps the page color
                             // and fades with the change, so it never turns see-through for a moment.
-                            val statusScrimAlpha by androidx.compose.animation.core.animateFloatAsState(
+                            val statusScrimAlpha = androidx.compose.animation.core.animateFloatAsState(
                                 targetValue = if (shouldShowTopBar) 1f else 0f,
                                 animationSpec = if (shouldShowTopBar) androidx.compose.animation.core.snap() else tween(320),
                                 label = "statusScrim",
                             )
-                            if (!shouldShowTopBar && !headerFadesOut && statusScrimAlpha > 0f) {
+                            val statusScrimShown by remember { derivedStateOf { statusScrimAlpha.value > 0f } }
+                            if (!shouldShowTopBar && !headerFadesOut && statusScrimShown) {
                                 Box(
                                     Modifier
                                         .fillMaxWidth()
                                         .windowInsetsTopHeight(WindowInsets.statusBars)
-                                        .graphicsLayer { alpha = statusScrimAlpha }
+                                        .graphicsLayer { alpha = statusScrimAlpha.value }
                                         .background(if (pureBlack) Color.Black else MaterialTheme.colorScheme.background),
                                 )
                             }
@@ -1480,61 +1491,12 @@ class MainActivity : FragmentActivity() {
                                     // above it, when one is showing), like the fade under the title.
                                     // Settings pages have no tab bar: the fade still runs under the mini
                                     // player, starting at the same point above it. Blackout turns it off.
-                                    if (miniPlayerBlackout && bottomFadeHeight > 14.dp) {
-                                        // Cover-tinted pages (stats, playlists, albums) fade into their own color.
-                                        val fadeColor =
-                                            com.metrolist.music.ui.theme.PageFadeColors.blend(
-                                                if (pureBlack) Color.Black else MaterialTheme.colorScheme.background,
-                                            )
-                                        val total = bottomFadeHeight.value
-                                        val rampEnd = (BottomFadeRamp.value / total).coerceIn(0f, 1f)
-                                        // On shorter fades (no tab bar) the curve is cut where Home's would be
-                                        // at that depth, instead of being squeezed.
-                                        val endAlpha =
-                                            0.85f + 0.15f * ((total - BottomFadeRamp.value) / (homeFadeHeight.value - BottomFadeRamp.value)).coerceIn(0f, 1f)
-                                        val fadeGlassUrl = com.metrolist.music.ui.theme.PageFadeColors.currentGlassUrl
-                                        if (fadeGlassUrl != null) {
-                                            // A Glass page fades into its own blurred cover: the same
-                                            // background drawn again over the page's lower part.
-                                            com.metrolist.music.ui.component.PageGlassBackground(
-                                                url = fadeGlassUrl,
-                                                modifier =
-                                                    Modifier
-                                                        .matchParentSize()
-                                                        .graphicsLayer {
-                                                            compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
-                                                        }.drawWithContent {
-                                                            drawContent()
-                                                            val fadePx = bottomFadeHeight.toPx()
-                                                            drawRect(
-                                                                brush =
-                                                                    androidx.compose.ui.graphics.Brush.verticalGradient(
-                                                                        0f to Color.Black.copy(alpha = 0f),
-                                                                        rampEnd to Color.Black.copy(alpha = 0.85f),
-                                                                        1f to Color.Black.copy(alpha = endAlpha),
-                                                                        startY = size.height - fadePx,
-                                                                        endY = size.height,
-                                                                    ),
-                                                                blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
-                                                            )
-                                                        },
-                                            )
-                                        } else {
-                                            Box(
-                                                modifier =
-                                                    Modifier
-                                                        .align(Alignment.BottomCenter)
-                                                        .fillMaxWidth()
-                                                        .height(bottomFadeHeight)
-                                                        .background(
-                                                            androidx.compose.ui.graphics.Brush.verticalGradient(
-                                                                0f to fadeColor.copy(alpha = 0f),
-                                                                rampEnd to fadeColor.copy(alpha = 0.85f),
-                                                                1f to fadeColor.copy(alpha = endAlpha),
-                                                            ),
-                                                        ),
-                                            )
-                                        }
+                                    if (miniPlayerBlackout && bottomFadeShown) {
+                                        PageBottomFade(
+                                            height = bottomFadeHeight,
+                                            homeHeight = homeFadeHeight,
+                                            pageColor = if (pureBlack) Color.Black else MaterialTheme.colorScheme.background,
+                                        )
                                     }
                                     // Settings pages: when Android shows its button bar (back, home,
                                     // recents), the strip behind those buttons is solid black instead
@@ -1603,7 +1565,7 @@ class MainActivity : FragmentActivity() {
                                                 // Use graphicsLayer instead of offset to avoid recomposition
                                                 // graphicsLayer runs during draw phase, not composition phase
                                                 .graphicsLayer {
-                                                    val navBarHeightPx = navigationBarHeight.toPx()
+                                                    val navBarHeightPx = navigationBarHeight.value.toPx()
                                                     val totalHeightPx = navBarTotalHeight.toPx()
 
                                                     translationY =
@@ -1721,14 +1683,15 @@ class MainActivity : FragmentActivity() {
                                     .weight(1f)
                                     .then(
                                         Modifier.bottomEdgeBlur(
-                                            enabled = miniPlayerBlur && bottomFadeHeight > 14.dp && currentRoute !in FullScreenRoutes,
-                                            startFromBottomPx = { with(density) { bottomFadeHeight.toPx() } },
+                                            enabled = miniPlayerBlur && bottomFadeShown && currentRoute !in FullScreenRoutes,
+                                            startFromBottomPx = { with(density) { bottomFadeHeight().toPx() } },
+                                            moving = { visiblePages.value.size > 1 },
                                         ),
                                     ),
                             ) {
                                 // NavHost with animations (Material 3 Expressive style)
-                                // Lets album covers grow from a card into the album page.
-                                androidx.compose.animation.SharedTransitionLayout {
+                                // Lets covers grow from a card into the page it opens.
+                                androidx.compose.animation.SharedTransitionLayout(Modifier.trackCoverTouches()) {
                                     CompositionLocalProvider(com.metrolist.music.ui.utils.LocalSharedTransitionScope provides this) {
                                         NavHost(
                                             navController = navController,
@@ -2185,3 +2148,59 @@ private val BottomFadeRamp = 14.dp
 
 /** Pages that cover the whole screen, without the tab bar and the mini player. */
 private val FullScreenRoutes = setOf<String?>("wrapped", "find_new_music", "blend_story/{playlistId}")
+
+/**
+ * The page fading into its own color toward the tab bar and the mini player. [height] follows the
+ * tab bar while it slides, and the colors follow the page change, so both are read only while
+ * laying out and drawing.
+ */
+@Composable
+private fun BoxScope.PageBottomFade(
+    height: () -> Dp,
+    homeHeight: Dp,
+    pageColor: Color,
+) {
+    // Darkest at the bottom. On shorter fades (no tab bar) the curve is cut where Home's would be at
+    // that depth, instead of being squeezed.
+    fun DrawScope.fade(color: Color): Brush {
+        val total = height().value
+        val rampEnd = (BottomFadeRamp.value / total).coerceIn(0f, 1f)
+        val endAlpha =
+            0.85f + 0.15f * ((total - BottomFadeRamp.value) / (homeHeight.value - BottomFadeRamp.value)).coerceIn(0f, 1f)
+        return Brush.verticalGradient(
+            0f to color.copy(alpha = 0f),
+            rampEnd to color.copy(alpha = 0.85f),
+            1f to color.copy(alpha = endAlpha),
+            startY = size.height - total.dp.toPx(),
+            endY = size.height,
+        )
+    }
+
+    // Cover-tinted pages (stats, playlists, albums) fade into their own color; a Glass page fades
+    // into its own blurred cover: the same background drawn again over the page's lower part.
+    val glassUrl = com.metrolist.music.ui.theme.PageFadeColors.currentGlassUrl
+    if (glassUrl != null) {
+        com.metrolist.music.ui.component.PageGlassBackground(
+            url = glassUrl,
+            modifier =
+                Modifier
+                    .matchParentSize()
+                    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(brush = fade(Color.Black), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+                    },
+        )
+    } else {
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .layout { measurable, constraints ->
+                    val px = height().roundToPx()
+                    val placeable = measurable.measure(constraints.copy(minHeight = px, maxHeight = px))
+                    layout(placeable.width, px) { placeable.place(0, 0) }
+                }.drawBehind { drawRect(fade(com.metrolist.music.ui.theme.PageFadeColors.blend(pageColor))) },
+        )
+    }
+}

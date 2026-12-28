@@ -5,7 +5,8 @@
 
 package com.metrolist.music.ui.screens
 
-import com.metrolist.music.ui.utils.albumCoverSharedElement
+import com.metrolist.music.ui.utils.albumCoverSource
+import com.metrolist.music.ui.utils.coverSource
 import com.metrolist.music.db.entities.AlbumEntity
 import com.metrolist.music.db.entities.ArtistEntity
 import com.metrolist.music.db.entities.EventWithSong
@@ -294,6 +295,7 @@ fun CommunityPlaylistCard(
                 Box(
                     modifier =
                         Modifier
+                            .coverSource(item.playlist)
                             .size(100.dp)
                             .clip(RoundedCornerShape(12.dp)),
                 ) {
@@ -1037,6 +1039,7 @@ fun HomeScreen(
                 shape,
                 isActive = item.id in listOf(mediaMetadata?.album?.id, mediaMetadata?.id),
                 isPlaying = isPlaying,
+                modifier = Modifier.coverSource(item),
             )
         }
     }
@@ -1960,7 +1963,7 @@ fun HomeScreen(
                                                     contentScale = ContentScale.Crop,
                                                     modifier =
                                                         Modifier
-                                                            .albumCoverSharedElement(album.id, album.thumbnail)
+                                                            .albumCoverSource(album.id, album.thumbnail)
                                                             .size(size)
                                                             .clip(shape)
                                                             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
@@ -2944,7 +2947,7 @@ private fun RecentCollectionCard(
                         Modifier
                             .then(
                                 if (item is RecentCollection.AlbumItem) {
-                                    Modifier.albumCoverSharedElement(item.album.id, url)
+                                    Modifier.albumCoverSource(item.album.id, url)
                                 } else {
                                     Modifier
                                 },
