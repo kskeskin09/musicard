@@ -320,6 +320,7 @@ class App :
             .Builder(this)
             .apply {
                 crossfade(true)
+                eventListener(com.metrolist.music.ui.utils.LoadedCovers)
                 allowHardware(Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
                 // Memory cache for fast image loading (prevents network requests on recomposition)
                 memoryCache {

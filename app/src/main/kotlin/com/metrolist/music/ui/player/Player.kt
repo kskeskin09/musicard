@@ -1014,7 +1014,13 @@ fun BottomSheetPlayer(
             }
         }
 
-    val backgroundAlpha = state.progress.coerceIn(0f, 1f)
+    // Read while drawing: the player used to be built again on every frame it moved, also when it
+    // only followed the tab bar as a page opened.
+    val backgroundFade =
+        Modifier.graphicsLayer {
+            alpha = state.progress.coerceIn(0f, 1f)
+            clip = true
+        }
 
     val appDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val cardAlbumColor by animateColorAsState(
@@ -1158,7 +1164,7 @@ fun BottomSheetPlayer(
                             label = "blurBackground",
                         ) { thumbnailUrl ->
                             if (thumbnailUrl != null) {
-                                Box(modifier = Modifier.alpha(backgroundAlpha)) {
+                                Box(modifier = backgroundFade) {
                                     AsyncImage(
                                         model =
                                             ImageRequest
@@ -1189,13 +1195,13 @@ fun BottomSheetPlayer(
                         Box(
                             Modifier
                                 .fillMaxSize()
-                                .alpha(backgroundAlpha)
+                                .then(backgroundFade)
                                 .background(albumBackgroundBrush(cardAlbumColor)),
                         )
                         if (playerCardBackground == PlayerCardBackground.GLASS) {
                             GlassCoverBackground(
                                 thumbnailUrl = mediaMetadata?.thumbnailUrl,
-                                modifier = Modifier.alpha(backgroundAlpha),
+                                modifier = backgroundFade,
                             )
                         }
                     } else {
@@ -1224,7 +1230,7 @@ fun BottomSheetPlayer(
                                 Box(
                                     Modifier
                                         .fillMaxSize()
-                                        .alpha(backgroundAlpha)
+                                        .then(backgroundFade)
                                         .background(Brush.verticalGradient(colorStops = gradientColorStops))
                                         .background(Color.Black.copy(alpha = 0.2f)),
                                 )

@@ -7,6 +7,7 @@
 
 package com.metrolist.music.ui.player
 
+import androidx.compose.ui.draw.drawBehind
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -367,29 +368,33 @@ private fun NewMiniPlayer(
 
     // Memoize colors
     val appDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val albumColor by androidx.compose.animation.animateColorAsState(
+    val albumColor = androidx.compose.animation.animateColorAsState(
         targetValue = gradientColors.firstOrNull()?.let { albumBackgroundColor(it, appDarkTheme) } ?: DefaultAlbumBackground,
         animationSpec = androidx.compose.animation.core.tween(800),
         label = "miniAlbumColor",
     )
     // Follows the page change frame by frame, so the pill keeps the page's color while that page
-    // is still on screen and turns into the next page's color as it slides in.
-    val themePillColor =
+    // is still on screen and turns into the next page's color as it slides in. Read while drawing,
+    // so the mini player isn't built again on every frame.
+    val pillColor = MaterialTheme.colorScheme.surfaceContainer
+    val themePillColor: () -> Color = {
         if (followPage) {
             com.metrolist.music.ui.theme.PageFadeColors.blend(
-                fallback = MaterialTheme.colorScheme.surfaceContainer,
+                fallback = pillColor,
                 map = { com.metrolist.music.ui.theme.raisedPageColor(it) },
             )
         } else {
-            MaterialTheme.colorScheme.surfaceContainer
+            pillColor
         }
-    val backgroundColor =
+    }
+    val backgroundColor: () -> Color = {
         when {
             // On a cover-tinted page (stats, playlists, albums) the pill takes the page's raised color.
-            !followBackground -> themePillColor
+            !followBackground -> themePillColor()
             playerCardBackground == PlayerCardBackground.GLASS -> DefaultAlbumBackground
-            else -> albumColor
+            else -> albumColor.value
         }
+    }
     // Both player backgrounds are mid-dark, so the text and buttons on them are white.
     val forceLightColors = followBackground && !useDarkTheme
 
@@ -495,7 +500,7 @@ private fun NewMiniPlayer(
                     .then(if (isTabletLandscape) Modifier.width(500.dp).align(Alignment.Center) else Modifier.fillMaxWidth())
                     .height(64.dp)
                     .clip(RoundedCornerShape(32.dp))
-                    .background(color = backgroundColor)
+                    .drawBehind { drawRect(backgroundColor()) }
                     .border(1.dp, outlineColor.copy(alpha = 0.3f), RoundedCornerShape(32.dp))
                     .combinedClickable(
                         interactionSource = interactionSource,
@@ -531,7 +536,7 @@ private fun NewMiniPlayer(
                 if (playerCardBackground == PlayerCardBackground.GLASS) {
                     MiniGlassBackground(mediaMetadata?.thumbnailUrl)
                 } else {
-                    Box(Modifier.fillMaxSize().background(albumBackgroundBrush(albumColor)))
+                    Box(Modifier.fillMaxSize().background(albumBackgroundBrush(albumColor.value)))
                 }
             }
             Row(

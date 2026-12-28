@@ -5,8 +5,13 @@
 
 package com.metrolist.music.ui.screens
 
+import com.metrolist.music.ui.utils.rememberCoverRequest
+import com.metrolist.music.ui.utils.sharedCoverTarget
+import com.metrolist.music.ui.utils.albumCoverKey
+import com.metrolist.music.ui.component.pageTopBarBackground
+import com.metrolist.music.ui.component.pageTopBarGlass
+import com.metrolist.music.ui.theme.pageTintBackground
 import com.metrolist.music.ui.component.collapsingTitleAnchor
-import com.metrolist.music.ui.utils.albumCoverSharedElement
 import com.metrolist.music.ui.utils.AlbumCoverPreviewCache
 import com.metrolist.music.ui.component.ListPlayButton
 import androidx.compose.foundation.background
@@ -210,7 +215,7 @@ fun AlbumScreen(
         modifier =
             Modifier
                 .fillMaxSize()
-                .background(tint),
+                .pageTintBackground(tint),
     ) {
         if (pageGlass) com.metrolist.music.ui.component.PageGlassBackground(pageGlassUrl)
     TintedPageColors(tint, glassUrl = if (pageGlass) pageGlassUrl else null) {
@@ -232,12 +237,12 @@ fun AlbumScreen(
                         ) {
                             // Album cover, as large as a playlist's cover
                             com.metrolist.music.ui.component.PageCoverFrame(
-                                sharedElement = Modifier.albumCoverSharedElement(viewModel.albumId),
+                                sharedElement = Modifier.sharedCoverTarget(albumCoverKey(viewModel.albumId)),
                                 color = MaterialTheme.colorScheme.surface,
                             ) {
                                 // The small cover (already loaded) under the sharp one while it loads.
                                 AsyncImage(
-                                    model = AlbumCoverPreviewCache[viewModel.albumId] ?: albumWithSongs.album.thumbnailUrl,
+                                    model = rememberCoverRequest(AlbumCoverPreviewCache[viewModel.albumId] ?: albumWithSongs.album.thumbnailUrl),
                                     contentDescription = null,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize(),
@@ -524,11 +529,11 @@ fun AlbumScreen(
                                         .padding(top = 8.dp, bottom = 20.dp),
                             ) {
                                 com.metrolist.music.ui.component.PageCoverFrame(
-                                    sharedElement = Modifier.albumCoverSharedElement(viewModel.albumId),
+                                    sharedElement = Modifier.sharedCoverTarget(albumCoverKey(viewModel.albumId)),
                                     color = MaterialTheme.colorScheme.surface,
                                 ) {
                                     AsyncImage(
-                                        model = previewCover,
+                                        model = rememberCoverRequest(previewCover),
                                         contentDescription = null,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize(),
@@ -553,16 +558,20 @@ fun AlbumScreen(
 
             // An edge-to-edge cover shows through the top bar until the title scrolls under it.
             val pageOverCover = com.metrolist.music.ui.component.rememberPageEdgeToEdgeCover() && !titleState.titleHidden
-            val pageTopBarGlassAlpha = com.metrolist.music.ui.component.pageTopBarGlassAlpha(pageOverCover)
             if (pageGlass) {
                 com.metrolist.music.ui.component.PageGlassBackground(
                     pageGlassUrl,
-                    modifier = Modifier.graphicsLayer { alpha = pageTopBarGlassAlpha },
+                    modifier = Modifier.pageTopBarGlass(pageOverCover),
                     topBarOnly = true,
                 )
             }
             TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = com.metrolist.music.ui.component.pageTopBarColor(tint, pageGlass, pageOverCover), scrolledContainerColor = com.metrolist.music.ui.component.pageTopBarColor(tint, pageGlass, pageOverCover)),
+                modifier = Modifier.pageTopBarBackground(tint, pageGlass, pageOverCover),
+                colors =
+                    TopAppBarDefaults.topAppBarColors(
+                        containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                        scrolledContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+                    ),
                 title = {
                     if (inSelectMode) {
                         Text(pluralStringResource(R.plurals.n_selected, selection.size, selection.size))

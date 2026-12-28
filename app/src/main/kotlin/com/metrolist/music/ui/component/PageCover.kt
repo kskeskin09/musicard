@@ -5,7 +5,6 @@
 
 package com.metrolist.music.ui.component
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -24,8 +23,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.BlendMode
@@ -170,26 +171,22 @@ fun PageCoverFrame(
 }
 
 /**
- * The top bar color of a cover page: see-through while an edge-to-edge cover is under it
- * ([overCover]) or on a glass page, the page [tint] otherwise.
+ * The background of a cover page's top bar: see-through while an edge-to-edge cover is under it
+ * ([overCover]) or on a glass page, the page [tint] otherwise. The bar itself has to be transparent.
  */
 @Composable
-fun pageTopBarColor(
-    tint: Color,
+fun Modifier.pageTopBarBackground(
+    tint: State<Color>,
     glass: Boolean,
     overCover: Boolean,
-): Color {
-    val color by animateColorAsState(
-        targetValue = if (glass || overCover) Color.Transparent else tint,
-        animationSpec = tween(200),
-        label = "pageTopBar",
-    )
-    return color
+): Modifier {
+    val shown = animateFloatAsState(if (glass || overCover) 0f else 1f, tween(200), label = "pageTopBar")
+    return drawBehind { if (shown.value > 0f) drawRect(tint.value, alpha = shown.value) }
 }
 
-/** How much of the glass behind the top bar shows: none while an edge-to-edge cover is under it. */
+/** The glass behind the top bar: hidden while an edge-to-edge cover is under it. */
 @Composable
-fun pageTopBarGlassAlpha(overCover: Boolean): Float {
-    val alpha by animateFloatAsState(if (overCover) 0f else 1f, tween(200), label = "pageTopBarGlass")
-    return alpha
+fun Modifier.pageTopBarGlass(overCover: Boolean): Modifier {
+    val shown = animateFloatAsState(if (overCover) 0f else 1f, tween(200), label = "pageTopBarGlass")
+    return graphicsLayer { alpha = shown.value }
 }

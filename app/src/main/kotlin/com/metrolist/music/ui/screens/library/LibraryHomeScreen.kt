@@ -5,7 +5,11 @@
 
 package com.metrolist.music.ui.screens.library
 
-import com.metrolist.music.ui.utils.albumCoverSharedElement
+import com.metrolist.music.ui.utils.albumCoverSource
+import com.metrolist.music.ui.utils.sharedCoverSource
+import com.metrolist.music.ui.utils.playlistCoverKey
+import com.metrolist.music.ui.utils.listCoverKey
+import com.metrolist.music.ui.utils.PlaylistCoverPreviewCache
 import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -687,7 +691,7 @@ private fun LibraryItemRow(
                         item.album.thumbnailUrl,
                         RoundedCornerShape(CoverCorner),
                         R.drawable.album,
-                        modifier = Modifier.albumCoverSharedElement(item.id, item.album.thumbnailUrl),
+                        modifier = Modifier.albumCoverSource(item.id, item.album.thumbnailUrl),
                     )
                 else -> Unit
             }
@@ -789,6 +793,7 @@ private fun AutoPlaylistCover(auto: AutoPlaylist) {
         contentAlignment = Alignment.Center,
         modifier =
             Modifier
+                .sharedCoverSource(listCoverKey(auto.route))
                 .size(CoverSize)
                 .clip(RoundedCornerShape(CoverCorner))
                 .background(background),
@@ -817,17 +822,20 @@ fun PlaylistCover(
     com.metrolist.music.ui.theme.PrefetchCoverColor(playlist.coverUrl ?: collage?.firstOrNull())
     androidx.compose.runtime.SideEffect { com.metrolist.music.viewmodels.PlaylistPreviewCache.put(playlist) }
     val shape = RoundedCornerShape(corner)
+    // Grows into the cover on the playlist's page when it is tapped.
+    val source = Modifier.sharedCoverSource(playlistCoverKey(playlist))
+    PlaylistCoverPreviewCache.put(playlist.playlist.browseId ?: playlist.id, playlist.coverUrl)
     when {
         collage != null && collage.isNotEmpty() ->
             com.metrolist.music.ui.component.PlaylistCollageGrid(
                 covers = collage,
                 modifier =
-                    Modifier
+                    source
                         .size(size)
                         .clip(shape),
             )
 
-        else -> CoverImage(playlist.coverUrl, shape, R.drawable.queue_music, size)
+        else -> CoverImage(playlist.coverUrl, shape, R.drawable.queue_music, size, source)
     }
 }
 

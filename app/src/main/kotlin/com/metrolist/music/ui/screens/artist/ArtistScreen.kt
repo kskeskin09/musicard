@@ -5,6 +5,9 @@
 
 package com.metrolist.music.ui.screens.artist
 
+import com.metrolist.music.ui.component.pageTopBarBackground
+import com.metrolist.music.ui.component.pageTopBarGlass
+import com.metrolist.music.ui.theme.pageTintBackground
 import com.metrolist.music.ui.component.collapsingTitleAnchor
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -274,7 +277,7 @@ fun ArtistScreen(
         modifier =
             Modifier
                 .fillMaxSize()
-                .background(tint),
+                .pageTintBackground(tint),
     ) {
         if (pageGlass) com.metrolist.music.ui.component.PageGlassBackground(pageImageUrl)
         com.metrolist.music.ui.theme.TintedPageColors(tint, glassUrl = if (pageGlass) pageImageUrl else null) {
@@ -1018,15 +1021,13 @@ fun ArtistScreen(
         // The artist image runs under the top bar, so the bar stays see-through until the
         // name scrolls under it; then it takes the page color (Classic) or the glass behind it.
         val pageOverCover = pageImageUrl != null && !titleState.titleHidden
-        val pageTopBarGlassAlpha = com.metrolist.music.ui.component.pageTopBarGlassAlpha(pageOverCover)
         if (pageGlass) {
             com.metrolist.music.ui.component.PageGlassBackground(
                 pageImageUrl,
-                modifier = Modifier.graphicsLayer { alpha = pageTopBarGlassAlpha },
+                modifier = Modifier.pageTopBarGlass(pageOverCover),
                 topBarOnly = true,
             )
         }
-        val topBarColor = com.metrolist.music.ui.component.pageTopBarColor(tint, pageGlass, pageOverCover)
     TopAppBar(
         title = { com.metrolist.music.ui.component.CollapsingTopBarTitle(displayArtistName.orEmpty(), titleState) },
         navigationIcon = {
@@ -1057,7 +1058,12 @@ fun ArtistScreen(
                 )
             }
         },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = topBarColor, scrolledContainerColor = topBarColor),
+        modifier = Modifier.pageTopBarBackground(tint, pageGlass, pageOverCover),
+        colors =
+            TopAppBarDefaults.topAppBarColors(
+                containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                scrolledContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+            ),
     )
         }
         }

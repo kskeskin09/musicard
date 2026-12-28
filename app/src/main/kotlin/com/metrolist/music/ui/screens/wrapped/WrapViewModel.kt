@@ -93,6 +93,8 @@ constructor(
 
     val openedYear: StateFlow<Int?> = repository.openedYear
 
+    val hasPlays: StateFlow<Boolean?> = repository.hasPlays
+
     suspend fun songsByIds(ids: List<String>) = database.getSongsByIds(ids)
 
     /**

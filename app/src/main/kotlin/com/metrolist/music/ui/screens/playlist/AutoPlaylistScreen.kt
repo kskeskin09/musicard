@@ -5,6 +5,11 @@
 
 package com.metrolist.music.ui.screens.playlist
 
+import com.metrolist.music.ui.utils.sharedCoverTarget
+import com.metrolist.music.ui.utils.listCoverKey
+import com.metrolist.music.ui.component.pageTopBarBackground
+import com.metrolist.music.ui.component.pageTopBarGlass
+import com.metrolist.music.ui.theme.pageTintBackground
 import com.metrolist.music.ui.component.collapsingTitleAnchor
 import com.metrolist.music.ui.component.ExpandingSearchField
 import com.metrolist.music.ui.component.ListPlayButton
@@ -506,9 +511,11 @@ fun AutoPlaylistScreen(
     // Liked always has its own soft red page, the same red as its tile in the library.
     val tint =
         if (playlistType == PlaylistType.LIKE) {
-            com.metrolist.music.ui.theme.pageTintFor(
-                androidx.compose.ui.graphics.lerp(androidx.compose.ui.graphics.Color(0xFFF0455A), androidx.compose.ui.graphics.Color.White, 0.45f),
-                MaterialTheme.colorScheme.background,
+            androidx.compose.runtime.rememberUpdatedState(
+                com.metrolist.music.ui.theme.pageTintFor(
+                    androidx.compose.ui.graphics.lerp(androidx.compose.ui.graphics.Color(0xFFF0455A), androidx.compose.ui.graphics.Color.White, 0.45f),
+                    MaterialTheme.colorScheme.background,
+                ),
             )
         } else {
             coverTint
@@ -523,7 +530,7 @@ fun AutoPlaylistScreen(
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .background(tint)
+                    .pageTintBackground(tint)
                     .then(
                         if (canRefresh) {
                             Modifier.pullToRefresh(
@@ -560,6 +567,7 @@ fun AutoPlaylistScreen(
                                     downloadState = downloadState,
                                     onShowRemoveDownloadDialog = { showRemoveDownloadDialog = true },
                                     menuState = menuState,
+                                    coverKey = listCoverKey("auto_playlist/${viewModel.playlist}"),
                                     modifier = Modifier.animateItem(),
                                 )
                                 }
@@ -737,16 +745,20 @@ fun AutoPlaylistScreen(
 
             // An edge-to-edge cover shows through the top bar until the title scrolls under it.
             val pageOverCover = com.metrolist.music.ui.component.rememberPageEdgeToEdgeCover() && !titleState.titleHidden
-            val pageTopBarGlassAlpha = com.metrolist.music.ui.component.pageTopBarGlassAlpha(pageOverCover)
             if (pageGlass) {
                 com.metrolist.music.ui.component.PageGlassBackground(
                     pageGlassUrl,
-                    modifier = Modifier.graphicsLayer { alpha = pageTopBarGlassAlpha },
+                    modifier = Modifier.pageTopBarGlass(pageOverCover),
                     topBarOnly = true,
                 )
             }
             TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = com.metrolist.music.ui.component.pageTopBarColor(tint, pageGlass, pageOverCover), scrolledContainerColor = com.metrolist.music.ui.component.pageTopBarColor(tint, pageGlass, pageOverCover)),
+                modifier = Modifier.pageTopBarBackground(tint, pageGlass, pageOverCover),
+                colors =
+                    TopAppBarDefaults.topAppBarColors(
+                        containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                        scrolledContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+                    ),
                 title = {
                     when {
                         inSelectMode -> {
@@ -857,6 +869,7 @@ private fun AutoPlaylistHeader(
     downloadState: Int,
     onShowRemoveDownloadDialog: () -> Unit,
     menuState: com.metrolist.music.ui.component.MenuState,
+    coverKey: String,
     modifier: Modifier = Modifier,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
@@ -874,7 +887,7 @@ private fun AutoPlaylistHeader(
         Box(
             modifier = Modifier.padding(top = 8.dp, bottom = 20.dp),
         ) {
-            FourCoverArt(covers = songs.take(4).map { it.song.thumbnailUrl })
+            FourCoverArt(covers = songs.take(4).map { it.song.thumbnailUrl }, sharedElement = Modifier.sharedCoverTarget(coverKey))
         }
 
         // Playlist Name

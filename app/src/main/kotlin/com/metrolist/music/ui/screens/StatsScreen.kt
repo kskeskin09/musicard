@@ -178,11 +178,12 @@ fun StatsScreen(
     val pageBackground = MaterialTheme.colorScheme.background
     val darkTheme = pageBackground.luminance() < 0.5f
     val coverColor = rememberPageCoverColor(songs.firstOrNull()?.thumbnailUrl, variant = period.name)
-    val tint =
+    val tintState =
         rememberPageTint(
             target = pageTintFor(coverColor, pageBackground),
             ready = coverColor != null,
         )
+    val tint by tintState
     val accent = coverColor?.let { lerp(it, if (darkTheme) Color.White else Color.Black, 0.4f) } ?: MaterialTheme.colorScheme.primary
     val chipContainer = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f).compositeOver(tint)
 
@@ -320,7 +321,7 @@ fun StatsScreen(
     val streak = remember(listeningDays) { com.metrolist.music.utils.ListeningStreak.from(listeningDays) }
     val firstListen by database.firstEventTime().collectAsStateWithLifecycle(initialValue = null)
 
-    TintedPageColors(tint) {
+    TintedPageColors(tintState) {
         Box(
             modifier =
                 Modifier

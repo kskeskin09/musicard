@@ -5,6 +5,11 @@
 
 package com.metrolist.music.ui.screens.playlist
 
+import com.metrolist.music.ui.utils.sharedCoverTarget
+import com.metrolist.music.ui.utils.listCoverKey
+import com.metrolist.music.ui.component.pageTopBarBackground
+import com.metrolist.music.ui.component.pageTopBarGlass
+import com.metrolist.music.ui.theme.pageTintBackground
 import com.metrolist.music.ui.component.collapsingTitleAnchor
 import com.metrolist.music.ui.component.ExpandingSearchField
 import com.metrolist.music.ui.component.ListPlayButton
@@ -281,7 +286,7 @@ fun TopPlaylistScreen(
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .background(tint),
+                    .pageTintBackground(tint),
         ) {
             if (pageGlass) com.metrolist.music.ui.component.PageGlassBackground(pageGlassUrl)
             LazyColumn(
@@ -307,6 +312,7 @@ fun TopPlaylistScreen(
                                     downloadState = downloadState,
                                     onShowRemoveDownloadDialog = { showRemoveDownloadDialog = true },
                                     menuState = menuState,
+                                    coverKey = listCoverKey("top_playlist/${viewModel.top}"),
                                     modifier = Modifier.animateItem()
                                 )
                                 }
@@ -446,16 +452,20 @@ fun TopPlaylistScreen(
 
             // An edge-to-edge cover shows through the top bar until the title scrolls under it.
             val pageOverCover = com.metrolist.music.ui.component.rememberPageEdgeToEdgeCover() && !titleState.titleHidden
-            val pageTopBarGlassAlpha = com.metrolist.music.ui.component.pageTopBarGlassAlpha(pageOverCover)
             if (pageGlass) {
                 com.metrolist.music.ui.component.PageGlassBackground(
                     pageGlassUrl,
-                    modifier = Modifier.graphicsLayer { alpha = pageTopBarGlassAlpha },
+                    modifier = Modifier.pageTopBarGlass(pageOverCover),
                     topBarOnly = true,
                 )
             }
             TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = com.metrolist.music.ui.component.pageTopBarColor(tint, pageGlass, pageOverCover), scrolledContainerColor = com.metrolist.music.ui.component.pageTopBarColor(tint, pageGlass, pageOverCover)),
+                modifier = Modifier.pageTopBarBackground(tint, pageGlass, pageOverCover),
+                colors =
+                    TopAppBarDefaults.topAppBarColors(
+                        containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                        scrolledContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+                    ),
                 title = {
                     when {
                         inSelectMode -> {
@@ -560,6 +570,7 @@ private fun TopPlaylistHeader(
     downloadState: Int,
     onShowRemoveDownloadDialog: () -> Unit,
     menuState: com.metrolist.music.ui.component.MenuState,
+    coverKey: String,
     modifier: Modifier = Modifier
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
@@ -578,7 +589,7 @@ private fun TopPlaylistHeader(
         ) {
             // The covers of the four most played songs of the chosen period, 2×2.
             val covers = songs.take(4).map { it.thumbnailUrl }
-            FourCoverArt(covers = covers)
+            FourCoverArt(covers = covers, sharedElement = Modifier.sharedCoverTarget(coverKey))
         }
 
         // Playlist Name

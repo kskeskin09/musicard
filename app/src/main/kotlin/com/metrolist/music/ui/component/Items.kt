@@ -7,6 +7,10 @@
 
 package com.metrolist.music.ui.component
 
+import com.metrolist.music.ui.utils.albumCoverSource
+import com.metrolist.music.ui.utils.coverSource
+import com.metrolist.music.ui.utils.sharedCoverSource
+import com.metrolist.music.ui.utils.playlistCoverKey
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animate
@@ -783,7 +787,7 @@ fun AlbumListItem(
             isActive = isActive,
             isPlaying = isPlaying,
             shape = RoundedCornerShape(ThumbnailCornerRadius),
-            modifier = Modifier.size(ListThumbnailSize)
+            modifier = Modifier.albumCoverSource(album.id, album.album.thumbnailUrl).size(ListThumbnailSize)
         )
     },
     trailingContent = trailingContent,
@@ -863,6 +867,7 @@ fun AlbumGridItem(
             isActive = isActive,
             isPlaying = isPlaying,
             shape = RoundedCornerShape(GridThumbnailCornerRadius),
+            modifier = Modifier.albumCoverSource(album.id, album.album.thumbnailUrl),
         )
 
         AlbumPlayButton(
@@ -959,7 +964,8 @@ fun PlaylistListItem(
                     modifier = Modifier.size(ListThumbnailSize / 2)
                 )
             },
-            shape = RoundedCornerShape(ThumbnailCornerRadius)
+            shape = RoundedCornerShape(ThumbnailCornerRadius),
+            modifier = if (autoPlaylist) Modifier else Modifier.sharedCoverSource(playlistCoverKey(playlist))
         )
     },
     trailingContent = trailingContent,
@@ -1066,7 +1072,8 @@ fun PlaylistGridItem(
                     )
                 }
             },
-            shape = RoundedCornerShape(GridThumbnailCornerRadius)
+            shape = RoundedCornerShape(GridThumbnailCornerRadius),
+            modifier = if (autoPlaylist) Modifier else Modifier.sharedCoverSource(playlistCoverKey(playlist))
         )
     },
     fillMaxWidth = fillMaxWidth,
@@ -1217,7 +1224,7 @@ fun YouTubeListItem(
                     isActive = isActive,
                     isPlaying = isPlaying,
                     shape = RoundedCornerShape(ThumbnailCornerRadius),
-                    modifier = Modifier.size(ListThumbnailSize)
+                    modifier = Modifier.coverSource(item).size(ListThumbnailSize)
                 )
             },
             trailingContent = trailingContent,
@@ -1316,6 +1323,7 @@ fun YouTubeGridItem(
             isActive = isActive,
             isPlaying = isPlaying,
             shape = RoundedCornerShape(GridThumbnailCornerRadius),
+            modifier = Modifier.coverSource(item),
         )
 
         if (item is SongItem && !isActive) {
@@ -1675,10 +1683,11 @@ fun PlaylistThumbnail(
     cacheKey: String? = null,
     // The first four songs in the playlist page's order; shown 2×2 with black empty squares.
     collage: List<String?>? = null,
+    modifier: Modifier = Modifier,
 ) {
     if (!collage.isNullOrEmpty()) {
         com.metrolist.music.ui.theme.PrefetchCoverColor(collage.firstOrNull())
-        PlaylistCollageGrid(covers = collage, modifier = Modifier.size(size).clip(shape))
+        PlaylistCollageGrid(covers = collage, modifier = modifier.size(size).clip(shape))
         return
     }
     val cropAlbumArt by rememberPreference(CropAlbumArtKey, true)
@@ -1687,7 +1696,7 @@ fun PlaylistThumbnail(
     when (thumbnails.size) {
         0 -> Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier
+            modifier = modifier
                 .size(size)
                 .clip(shape)
                 .background(MaterialTheme.colorScheme.surfaceContainer)
@@ -1706,12 +1715,12 @@ fun PlaylistThumbnail(
             contentScale = if (cropAlbumArt) ContentScale.Crop else ContentScale.Fit,
             placeholder = painterResource(R.drawable.queue_music),
             error = painterResource(R.drawable.queue_music),
-            modifier = Modifier
+            modifier = modifier
                 .size(size)
                 .clip(shape)
         )
         else -> Box(
-            modifier = Modifier
+            modifier = modifier
                 .size(size)
                 .clip(shape)
         ) {

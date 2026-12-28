@@ -30,6 +30,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -113,7 +114,7 @@ fun BottomSheet(
                 clip = true
             }
     ) {
-        if (!state.isCollapsed && !state.isDismissed) {
+        if (!state.isCollapsed && !state.isDismissed && !state.isFollowingTabBar) {
             PredictiveBackHandler { progress ->
                 val initialValue = state.value
                 try {
@@ -130,8 +131,9 @@ fun BottomSheet(
             }
         }
 
-        // main content
-        if (!state.isCollapsed) {
+        // main content (not while the closed player only moves with the tab bar: it can't be seen,
+        // and building the whole player made every page that hides the tab bar stutter as it opened)
+        if (!state.isCollapsed && !state.isFollowingTabBar) {
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
@@ -169,7 +171,12 @@ class BottomSheetState(
     private val animatable: Animatable<Dp, AnimationVector1D>,
     private val onAnchorChanged: (Int) -> Unit,
     val collapsedBound: Dp,
+    followingTabBar: Boolean = false,
 ) : DraggableState by draggableState {
+    /** The closed sheet is gliding to its new closed position, because the tab bar came or went. */
+    var isFollowingTabBar by mutableStateOf(followingTabBar)
+        internal set
+
     val dismissedBound: Dp
         get() = animatable.lowerBound!!
 
@@ -364,10 +371,6 @@ fun rememberBottomSheetState(
         }
 
         animatable.updateBounds(dismissedBound.coerceAtMost(expandedBound), expandedBound)
-        coroutineScope.launch {
-            animatable.animateTo(initialValue, NavigationBarAnimationSpec)
-        }
-
         BottomSheetState(
             draggableState = DraggableState { delta ->
                 coroutineScope.launch {
@@ -377,7 +380,17 @@ fun rememberBottomSheetState(
             onAnchorChanged = { previousAnchor = it },
             coroutineScope = coroutineScope,
             animatable = animatable,
-            collapsedBound = collapsedBound
-        )
+            collapsedBound = collapsedBound,
+            followingTabBar = previousAnchor == collapsedAnchor,
+        ).also { state ->
+            coroutineScope.launch {
+                try {
+                    animatable.animateTo(initialValue, NavigationBarAnimationSpec)
+                } finally {
+                    // Also when it is cut short by a drag or by opening the sheet.
+                    state.isFollowingTabBar = false
+                }
+            }
+        }
     }
 }

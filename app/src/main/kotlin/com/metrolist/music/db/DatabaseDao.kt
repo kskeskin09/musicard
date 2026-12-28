@@ -1580,6 +1580,10 @@ interface DatabaseDao {
     @Query("SELECT songId, timestamp, playTime FROM event WHERE timestamp >= :fromMillis AND timestamp < :toMillis ORDER BY timestamp")
     suspend fun wrapEvents(fromMillis: Long, toMillis: Long): List<WrapEventRow>
 
+    /** Whether there is any play between [fromMillis] (inclusive) and [toMillis] (exclusive). */
+    @Query("SELECT EXISTS(SELECT 1 FROM event WHERE timestamp >= :fromMillis AND timestamp < :toMillis)")
+    fun hasPlays(fromMillis: Long, toMillis: Long): Flow<Boolean>
+
     /** The first play of every song ever played. Used by Wrap to tell new discoveries apart. */
     @Query("SELECT songId, MIN(timestamp) AS firstPlayed FROM event GROUP BY songId")
     suspend fun wrapFirstPlays(): List<WrapFirstPlayRow>
