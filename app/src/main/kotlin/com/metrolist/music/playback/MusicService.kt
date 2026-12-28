@@ -228,9 +228,13 @@ import com.metrolist.music.playback.queues.YouTubeQueue
 import com.metrolist.music.playback.queues.YouTubePlaylistQueue
 import com.metrolist.music.playback.queues.filterExplicit
 import com.metrolist.music.playback.queues.filterVideoSongs
+import com.metrolist.music.constants.DEFAULT_KARAOKE_AHEAD_COUNT
+import com.metrolist.music.constants.KaraokeAheadCountKey
+import com.metrolist.music.constants.KaraokeAheadKey
 import com.metrolist.music.constants.KaraokeMethod
 import com.metrolist.music.constants.KaraokeMethodKey
 import com.metrolist.music.constants.KaraokeVocalLevelKey
+import com.metrolist.music.constants.MAX_KARAOKE_AHEAD_COUNT
 import com.metrolist.music.constants.LoudnessLevel
 import com.metrolist.music.constants.LoudnessLevelKey
 import com.metrolist.music.utils.CoilBitmapLoader
@@ -267,6 +271,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -449,6 +454,12 @@ class MusicService :
 
     @Volatile private var karaokeUsesAi = false
 
+    /** How many upcoming songs to separate even while karaoke is off; 0 when that is switched off. */
+    private val karaokeAhead = MutableStateFlow(0)
+
+    /** Whether anything was played since the service started. A queue that was only restored isn't worth the battery. */
+    private val hasPlayed = MutableStateFlow(false)
+
     private val karaokePreparerDelegate =
         lazy {
             KaraokePreparer(
@@ -459,13 +470,12 @@ class MusicService :
                         ExtractorsFactory { arrayOf(MatroskaExtractor(), FragmentedMp4Extractor(), Mp4Extractor()) },
                     ),
                 position = { withContext(Dispatchers.Main) { player.currentPosition } },
-                nextSong = {
+                nextSongs = {
+                    val ahead = karaokeAhead.value.takeUnless { it > 0 && isSavingBattery() } ?: 0
+                    // While karaoke is on, the next song is always made ready.
+                    val count = if (Karaoke.isOn.value) maxOf(1, ahead) else ahead
                     withContext(Dispatchers.Main) {
-                        player.nextMediaItemIndex
-                            .takeIf { it != C.INDEX_UNSET }
-                            ?.let(player::getMediaItemAt)
-                            ?.takeUnless { it.metadata?.isEpisode == true }
-                            ?.mediaId
+                        upcomingQueueMetadata(count).filterNot { it.isEpisode }.map { it.id }
                     }
                 },
             )
@@ -540,7 +550,7 @@ class MusicService :
 
     val currentMediaMetadata = MutableStateFlow<com.metrolist.music.models.MediaMetadata?>(null)
 
-    /** Bumped when the queue order changes, so the lyrics prefetch looks at the new upcoming songs. */
+    /** Bumped when the queue order changes, so what is fetched ahead follows the new upcoming songs. */
     private val lyricsPrefetchQueueVersion = MutableStateFlow(0)
 
     /** The next [count] songs that will play after the current one, in play order (shuffle aware). */
@@ -1162,16 +1172,7 @@ class MusicService :
                 for (metadata in upcoming) {
                     if (!isActive) break
                     if (!connectivityObserver.isCurrentlyConnected()) break
-                    val prefs = dataStore.data.first()
-                    val batterySaving =
-                        com.metrolist.music.utils.isBatteryOptimizationActive(
-                            context = this@MusicService,
-                            enabled = prefs[com.metrolist.music.utils.BatteryOptimizationKey] ?: false,
-                            threshold = prefs[com.metrolist.music.utils.BatteryOptimizationThresholdKey]
-                                ?: com.metrolist.music.utils.DEFAULT_BATTERY_OPTIMIZATION_THRESHOLD,
-                            followSystem = prefs[com.metrolist.music.utils.BatteryOptimizationFollowSystemKey] ?: true,
-                        )
-                    if (batterySaving) break
+                    if (isSavingBattery()) break
                     try {
                         if (database.lyrics(metadata.id).first() != null) continue
                         val fetched = lyricsHelper.getLyrics(metadata, cancelOtherJobs = false)
@@ -1626,19 +1627,40 @@ class MusicService :
         }
     }
 
+    private suspend fun isSavingBattery(): Boolean {
+        val prefs = dataStore.data.first()
+        return com.metrolist.music.utils.isBatteryOptimizationActive(
+            context = this,
+            enabled = prefs[com.metrolist.music.utils.BatteryOptimizationKey] ?: false,
+            threshold = prefs[com.metrolist.music.utils.BatteryOptimizationThresholdKey]
+                ?: com.metrolist.music.utils.DEFAULT_BATTERY_OPTIMIZATION_THRESHOLD,
+            followSystem = prefs[com.metrolist.music.utils.BatteryOptimizationFollowSystemKey] ?: true,
+        )
+    }
+
     /**
-     * With the AI method, separates the voice of the playing song while karaoke is on. Until that is
-     * done, and with the simple method, the player's own estimate is used.
+     * With the AI method, separates the voice of the playing song while karaoke is on, or always if
+     * the user wants songs to be ready ahead of time. Until that is done, and with the simple
+     * method, the player's own estimate is used.
      */
     private fun observeKaraoke() {
         dataStore.data
             .map { it[KaraokeVocalLevelKey] ?: 0f }
             .distinctUntilChanged()
             .collect(scope) { Karaoke.vocalLevel = it }
+        dataStore.data
+            .map {
+                if (it[KaraokeAheadKey] == true) {
+                    (it[KaraokeAheadCountKey] ?: DEFAULT_KARAOKE_AHEAD_COUNT).coerceIn(1, MAX_KARAOKE_AHEAD_COUNT)
+                } else {
+                    0
+                }
+            }.distinctUntilChanged()
+            .collect(scope) { karaokeAhead.value = it }
 
         KaraokeModel.entries.forEach { it.check(this) }
         combine(
-            Karaoke.isOn,
+            combine(Karaoke.isOn, karaokeAhead, hasPlayed) { isOn, ahead, played -> isOn || (ahead > 0 && played) },
             dataStore.data
                 .map { it[KaraokeMethodKey].toEnum(KaraokeMethod.SIMPLE).model }
                 .distinctUntilChanged()
@@ -1648,11 +1670,17 @@ class MusicService :
                     model?.state?.map { state -> model.takeIf { state == KaraokeModel.State.Ready } } ?: flowOf(null)
                 },
             currentMediaMetadata.map { song -> song?.takeUnless { it.isEpisode }?.id }.distinctUntilChanged(),
-        ) { isOn, model, songId ->
-            if (isOn && songId != null && model?.isSupported(this) == true) songId to model else null
+        ) { isWanted, model, songId ->
+            if (isWanted && songId != null && model?.isSupported(this) == true) songId to model else null
         }.distinctUntilChanged()
             .collectLatest(scope) { work ->
-                if (work != null) karaokePreparer.prepare(work.first, work.second)
+                val (songId, model) = work ?: return@collectLatest
+                if (!Karaoke.isOn.value && isSavingBattery()) Karaoke.isOn.first { it }
+                if (!karaokePreparer.prepare(songId, model)) return@collectLatest
+                // Again when the queue, or how many songs to prepare, changes.
+                combine(lyricsPrefetchQueueVersion, karaokeAhead, Karaoke.isOn) { _, _, _ -> }
+                    .conflate()
+                    .collect { karaokePreparer.prepareNext(songId, model) }
             }
     }
 
@@ -3486,6 +3514,8 @@ class MusicService :
             player.pause()
             return
         }
+
+        if (playWhenReady) hasPlayed.value = true
 
         if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) {
             if (playWhenReady) {

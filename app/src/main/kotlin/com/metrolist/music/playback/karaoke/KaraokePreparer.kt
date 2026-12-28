@@ -24,14 +24,15 @@ import kotlin.coroutines.coroutineContext
 
 /**
  * Separates the voice of the playing song with the AI model, starting where the song is, and then
- * gets the next song ready. Only a few songs are kept, in temporary files.
+ * gets the next songs ready. Only a few songs are kept, in temporary files.
  */
 class KaraokePreparer(
     private val context: Context,
     private val decoder: SongDecoder,
     /** Position of the playing song in milliseconds. */
     private val position: suspend () -> Long,
-    private val nextSong: suspend () -> String?,
+    /** The songs to get ready after the playing one, in the order they will play. */
+    private val nextSongs: suspend () -> List<String>,
 ) {
     // The graphics chip can only be used from the thread that set it up.
     private val executor =
@@ -50,26 +51,43 @@ class KaraokePreparer(
     private val order = ArrayDeque<String>()
     private val preferences = context.getSharedPreferences("karaoke_model", Context.MODE_PRIVATE)
     private var isFolderClean = false
+    private var keptSongs = KEPT_SONGS
+    private var playingSong: String? = null
 
-    /** Returns when there is nothing left to do for [songId] and the song after it. */
+    /** Prepares the playing song. Returns whether it makes sense to go on with the songs after it. */
     suspend fun prepare(
         songId: String,
         model: KaraokeModel,
-    ) =
+    ): Boolean =
         withContext(dispatcher) {
+            playingSong = songId
             var problem: Karaoke.Problem? = null
             try {
                 problem = prepareWithRetries(songId, model, isPlaying = true)
-                if (problem != null) {
-                    Karaoke.preparation.value = Karaoke.Preparation(songId, 0f, problem)
-                    return@withContext
-                }
-                val next = nextSong() ?: return@withContext
-                if (next != songId) prepareWithRetries(next, model, isPlaying = false)
+                if (problem != null) Karaoke.preparation.value = Karaoke.Preparation(songId, 0f, problem)
             } finally {
                 if (problem == null) Karaoke.preparation.value = null
             }
+            problem.concernsOnlyOneSong()
         }
+
+    /** Prepares the songs after the playing one, [songId]. Returns when there is nothing left to do. */
+    suspend fun prepareNext(
+        songId: String,
+        model: KaraokeModel,
+    ) = withContext(dispatcher) {
+        val tried = mutableSetOf(songId)
+        while (true) {
+            // Asked again each time, as the queue may have changed in the meantime.
+            val songs = nextSongs()
+            keptSongs = maxOf(KEPT_SONGS, songs.size + 2)
+            val next = songs.firstOrNull(tried::add) ?: break
+            if (!prepareWithRetries(next, model, isPlaying = false).concernsOnlyOneSong()) break
+        }
+    }
+
+    private fun Karaoke.Problem?.concernsOnlyOneSong() =
+        this == null || this == Karaoke.Problem.SONG || this == Karaoke.Problem.TOO_LONG
 
     /** Drops all separated songs. Whatever is still running has to be cancelled first. */
     fun release() {
@@ -158,7 +176,12 @@ class KaraokePreparer(
         if (old !== track) old?.delete()
         order.remove(track.songId)
         order.addLast(track.songId)
-        while (order.size > KEPT_SONGS) Karaoke.tracks.remove(order.removeFirst())?.delete()
+        while (order.size > keptSongs) {
+            // The queue may have changed many times since the playing song was prepared.
+            val oldest = order.first { it != playingSong }
+            order.remove(oldest)
+            Karaoke.tracks.remove(oldest)?.delete()
+        }
     }
 
     private suspend fun separate(
@@ -237,6 +260,8 @@ class KaraokePreparer(
         const val TAG = "KaraokePreparer"
         const val GPU_CRASHES = "gpuCrashes"
         const val MAX_GPU_CRASHES = 2
+
+        /** At least the song before, the playing one and the next. */
         const val KEPT_SONGS = 3
         const val ATTEMPTS = 3
         const val RETRY_MS = 15_000L

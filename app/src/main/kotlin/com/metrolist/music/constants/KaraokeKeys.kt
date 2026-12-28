@@ -5,7 +5,9 @@
 
 package com.metrolist.music.constants
 
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.metrolist.music.playback.karaoke.KaraokeModel
 
@@ -34,3 +36,14 @@ val KaraokeMethodKey = stringPreferencesKey("karaokeMethod")
 
 /** How much of the voice stays while karaoke is on (0..1). */
 val KaraokeVocalLevelKey = floatPreferencesKey("karaokeVocalLevel")
+
+/** Separate the voice of the playing and the next songs even while karaoke is off (AI models only). */
+val KaraokeAheadKey = booleanPreferencesKey("karaokeAhead")
+
+/** How many upcoming songs to separate ahead of time. */
+val KaraokeAheadCountKey = intPreferencesKey("karaokeAheadCount")
+
+const val DEFAULT_KARAOKE_AHEAD_COUNT = 1
+
+/** Every separated song takes some 75 MB of temporary storage, so this is kept low. */
+const val MAX_KARAOKE_AHEAD_COUNT = 5
