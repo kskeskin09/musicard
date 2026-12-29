@@ -24,6 +24,7 @@ import kotlin.math.sqrt
  * @param audibleEndMs where the sound ends, before any silence
  * @param strengths how clearly each beat is heard, 1 being an average moment of the piece
  * @param loudness how loud the piece is over time, if that was measured
+ * @param key the scale it uses, if that was measured
  */
 data class BeatGrid(
     val periodMs: Double,
@@ -33,6 +34,7 @@ data class BeatGrid(
     val audibleEndMs: Double,
     val strengths: List<Float> = emptyList(),
     val loudness: Loudness? = null,
+    val key: SongKey? = null,
 ) {
     val bpm: Double get() = 60_000.0 / periodMs
 
@@ -427,7 +429,7 @@ class BeatAnalyzer(
 }
 
 /** In-place FFT for a power of two size. */
-private class Fft(
+internal class Fft(
     private val size: Int,
 ) {
     private val cosines = FloatArray(size / 2) { cos(2 * PI * it / size).toFloat() }

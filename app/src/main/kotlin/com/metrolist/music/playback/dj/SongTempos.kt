@@ -9,7 +9,7 @@ import timber.log.Timber
 import java.io.File
 
 /**
- * Remembers the tempo at the start and the end of songs across app restarts, so each song is only
+ * Remembers the tempo and key at the start and the end of songs across app restarts, so each song is only
  * analyzed once. Kept as a text file with one line per finding; later lines win.
  */
 class SongTempos(
@@ -17,9 +17,13 @@ class SongTempos(
 ) {
     enum class Part { BEGINNING, ENDING }
 
-    /** What is known about a part of a song; [bpm] is null when it has no steady beat. */
+    /**
+     * What is known about a part of a song; [bpm] is null when it has no steady beat, [key] when
+     * it was measured by a version that didn't look for it.
+     */
     data class Tempo(
         val bpm: Double?,
+        val key: SongKey? = null,
     )
 
     private val tempos: HashMap<Pair<String, Part>, Tempo> by lazy(::load)
@@ -35,9 +39,11 @@ class SongTempos(
         mediaId: String,
         part: Part,
         bpm: Double?,
+        key: SongKey? = null,
     ) {
-        if (tempos.put(mediaId to part, Tempo(bpm)) != null) return
-        runCatching { file.appendText("$mediaId\t${part.name}\t${bpm ?: 0.0}\n") }
+        val previous = tempos.put(mediaId to part, Tempo(bpm, key))
+        if (previous != null && (previous.key != null || key == null)) return
+        runCatching { file.appendText("$mediaId\t${part.name}\t${bpm ?: 0.0}\t${key?.fifths ?: ""}\n") }
             .onFailure { Timber.tag("SongTempos").w(it, "Could not save the tempo of $mediaId") }
     }
 
@@ -46,10 +52,11 @@ class SongTempos(
         runCatching {
             if (file.exists()) {
                 file.forEachLine { line ->
-                    val (id, partName, bpmText) = line.split('\t').takeIf { it.size == 3 } ?: return@forEachLine
+                    val fields = line.split('\t').takeIf { it.size in 3..4 } ?: return@forEachLine
+                    val (id, partName, bpmText) = fields
                     val part = Part.entries.firstOrNull { it.name == partName } ?: return@forEachLine
                     val bpm = bpmText.toDoubleOrNull() ?: return@forEachLine
-                    loaded[id to part] = Tempo(bpm.takeIf { it > 0 })
+                    loaded[id to part] = Tempo(bpm.takeIf { it > 0 }, fields.getOrNull(3)?.toIntOrNull()?.takeIf { it in 0..11 }?.let(::SongKey))
                 }
             }
         }.onFailure { Timber.tag("SongTempos").w(it, "Could not read the saved tempos") }

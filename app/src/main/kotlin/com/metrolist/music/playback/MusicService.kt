@@ -208,6 +208,8 @@ import com.metrolist.music.playback.alarm.MusicAlarmScheduler
 import com.metrolist.music.playback.alarm.MusicAlarmStore
 import com.metrolist.music.playback.audio.AudioTrackLead
 import com.metrolist.music.playback.audio.SilenceDetectorAudioProcessor
+import com.metrolist.music.playback.dj.BassCut
+import com.metrolist.music.playback.dj.BassCutAudioProcessor
 import com.metrolist.music.playback.dj.ChangePlan
 import com.metrolist.music.playback.dj.DjTransition
 import com.metrolist.music.playback.dj.JoinedPiecesDataSource
@@ -665,6 +667,7 @@ class MusicService :
     private var openedAudioEffectSessionId: Int = C.AUDIO_SESSION_ID_UNSET
     private val historyReporters = HashMap<Player, YouTubeHistoryReporter>()
     private val playerNormalizationProcessors = HashMap<Player, VolumeNormalizationAudioProcessor>()
+    private val playerBassCutProcessors = HashMap<Player, BassCutAudioProcessor>()
     private val playerEqualizerProcessors = HashMap<Player, CustomEqualizerAudioProcessor>()
 
     private var loudnessSetupJob: Job? = null
@@ -1706,6 +1709,8 @@ class MusicService :
                 trackFor = { if (karaokeUsesAi) Karaoke.tracks[it] else null },
             )
 
+        val bassCutProcessor = BassCutAudioProcessor()
+
         val silenceProcessor = SilenceDetectorAudioProcessor { handleLongSilenceDetected() }
 
         // Set initial state — use pre-read prefs when available, otherwise fall back to DataStore
@@ -1730,7 +1735,7 @@ class MusicService :
                 .setMediaSourceFactory(
                     createMediaSourceFactory(normalizationProcessor) { createdPlayer },
                 )
-                .setRenderersFactory(createRenderersFactory(normalizationProcessor, eqProcessor, silenceProcessor, karaokeProcessor, useAudioTrackPlaybackParams))
+                .setRenderersFactory(createRenderersFactory(normalizationProcessor, eqProcessor, silenceProcessor, karaokeProcessor, bassCutProcessor, useAudioTrackPlaybackParams))
                 .setLoadControl(MusicLoadControl(stallTracker, ::mustLoadSparingly))
                 .setHandleAudioBecomingNoisy(true)
                 .setWakeMode(C.WAKE_MODE_NETWORK)
@@ -1748,6 +1753,7 @@ class MusicService :
         createdPlayer = player
 
         playerNormalizationProcessors[player] = normalizationProcessor
+        playerBassCutProcessors[player] = bassCutProcessor
         playerSilenceProcessors[player] = silenceProcessor
         playerEqualizerProcessors[player] = eqProcessor
         equalizerService.addAudioProcessor(eqProcessor)
@@ -5149,6 +5155,7 @@ class MusicService :
         eqProcessor: CustomEqualizerAudioProcessor,
         silenceProcessor: SilenceDetectorAudioProcessor,
         karaokeProcessor: KaraokeAudioProcessor,
+        bassCutProcessor: BassCutAudioProcessor,
         useAudioTrackPlaybackParams: Boolean,
     ) = object : DefaultRenderersFactory(this) {
         // With karaoke on, moving the vocal slider has to be heard at once.
@@ -5241,6 +5248,7 @@ class MusicService :
                     arrayOf(
                         // First, so it gets the song exactly as it was decoded.
                         karaokeProcessor,
+                        bassCutProcessor,
                         normalizationProcessor,
                         eqProcessor,
                         silenceProcessor,
@@ -5275,7 +5283,10 @@ class MusicService :
             ): Boolean {
                 flushedSinceLastBuffer = false
                 audioTrackLead.update()
-                karaokeProcessor.onSongPosition(songsByOffset[streamOffsetUs], presentationTimeUs - streamOffsetUs)
+                val songId = songsByOffset[streamOffsetUs]
+                val songTimeUs = presentationTimeUs - streamOffsetUs
+                karaokeProcessor.onSongPosition(songId, songTimeUs)
+                bassCutProcessor.onSongPosition(songId, songTimeUs)
                 return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
             }
 
@@ -6233,12 +6244,15 @@ class MusicService :
 
         val base = userPlaybackParameters
         val songs = mediaIds(player)
+        // Set early, as sound is processed ahead of being heard.
+        setBassCut(player, player.currentMediaItem, transition.playingBassCut)
         val prepared =
             prepareSecondaryPlayer(
                 index = player.nextMediaItemIndex,
                 positionMs = transition.inMs.toLong(),
                 parameters = PlaybackParameters((base.speed * transition.tempoRatio).toFloat(), base.pitch),
                 play = false,
+                bassCut = transition.nextBassCut,
             )
         waitForPosition((transition.outMs - djStartLatencyMs * base.speed).toLong())
 
@@ -6258,6 +6272,14 @@ class MusicService :
             }
         }
         return false
+    }
+
+    private fun setBassCut(
+        player: Player,
+        song: MediaItem?,
+        cut: BassCut?,
+    ) {
+        playerBassCutProcessors[player]?.setCut(song?.mediaId ?: return, cut)
     }
 
     private fun mediaIds(player: Player) = List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId }
@@ -6281,6 +6303,9 @@ class MusicService :
     }
 
     private fun discardPreparedPlayer() {
+        // The playing song goes on without a blend, so it keeps its bass. During a blend it is the
+        // next song already, whose cut has to stay.
+        if (!isCrossfading) setBassCut(player, player.currentMediaItem, null)
         secondaryPlayer?.let {
             it.removeListener(secondaryPlayerListener)
             releaseExoPlayer(it)
@@ -6319,9 +6344,11 @@ class MusicService :
         positionMs: Long,
         parameters: PlaybackParameters,
         play: Boolean,
+        bassCut: BassCut? = null,
     ): ExoPlayer? {
         val secPlayer = createExoPlayer()
         secondaryPlayer = secPlayer
+        setBassCut(secPlayer, player.getMediaItemAt(index), bassCut)
         secPlayer.addListener(secondaryPlayerListener)
         secPlayer.setMediaItems(List(player.mediaItemCount) { player.getMediaItemAt(it) })
         secPlayer.seekTo(index, positionMs)
@@ -6527,7 +6554,7 @@ class MusicService :
                         djStartLatencyMs = (djStartLatencyMs + late).coerceIn(0.0, 500.0)
                     }
                     Timber.tag(TAG).d("DJ transition is %.0f ms off the beat", error)
-                    val nudge = if (abs(error) < DJ_GOOD_ERROR_MS) 0.0 else (error / 2_000).coerceIn(-0.03, 0.03)
+                    val nudge = if (abs(error) < DJ_GOOD_ERROR_MS) 0.0 else (error / 1_200).coerceIn(-0.05, 0.05)
                     speed.set(transition.tempoRatio * (1 - nudge))
                 }
             }
@@ -6562,6 +6589,8 @@ class MusicService :
         fadingPlayer = null
         crossfadeJob = null
         isCrossfading = false
+        // Jumping back to the start of the song later must not take its bass out again.
+        setBassCut(player, player.currentMediaItem, null)
         applyEffectiveVolume()
         sleepTimer?.notifySongTransition()
 
@@ -6575,6 +6604,7 @@ class MusicService :
     private fun releaseExoPlayer(player: ExoPlayer) {
         historyReporters.remove(player)?.close()
         playerNormalizationProcessors.remove(player)
+        playerBassCutProcessors.remove(player)
         playerSilenceProcessors.remove(player)
         playerEqualizerProcessors.remove(player)?.let(equalizerService::removeAudioProcessor)
         player.release()
@@ -6607,7 +6637,7 @@ class MusicService :
     }
 
     companion object {
-        private const val DJ_BLEND_MS = 8_000.0
+        private const val DJ_BLEND_MS = 16_000.0
         private const val SONG_TEMPOS_FILE = "song_tempos.txt"
         private const val MAX_LIGHT_START_BYTES = 1_000_000L
 
@@ -6624,7 +6654,7 @@ class MusicService :
         private const val DJ_SETTLE_TICKS = 10
         private const val DJ_ERROR_SAMPLES = 9
         private const val DJ_GOOD_ERROR_MS = 8.0
-        private const val DJ_GLIDE_STEPS = 16
+        private const val DJ_GLIDE_STEPS = 32
         private const val DJ_GLIDE_STEP_MS = 500L
 
         /** A play counts (history, stats, YouTube history) after 15 seconds of listening. */

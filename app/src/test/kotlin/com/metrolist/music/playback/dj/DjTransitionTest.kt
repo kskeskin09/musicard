@@ -14,11 +14,11 @@ class DjTransitionTest {
     fun startsTheNextSongOnTheSameBeatOfTheBar() {
         val out = ending(120.0)
         val next = beginning(125.0)
-        val transition = DjTransition.plan(out, 195_000.0, next, 5_000.0)!!
+        val transition = DjTransition.plan(out, 195_000.0, next, 8_000.0)!!
 
         assertEquals(0.96, transition.tempoRatio, 1e-9)
-        // Whole bars, over before the sound of the playing song ends.
-        assertEquals(6_000.0, transition.durationMs, 1e-6)
+        // Pairs of bars, over before the sound of the playing song ends.
+        assertEquals(8_000.0, transition.durationMs, 1e-6)
         assertTrue(transition.outMs + transition.durationMs <= 194_000)
         assertTrue(transition.outMs + transition.durationMs > 194_000 - 5 * out.periodMs)
         // No more than a beat of the next song is left out.
@@ -79,5 +79,52 @@ class DjTransitionTest {
         // Nearly a whole beat late is a little early for the beat before.
         assertEquals(20.0, transition.beatErrorMs(102_000.0, 2_096.0), 1e-6)
         assertEquals(-480.0, transition.startErrorMs(102_000.0, 2_096.0), 1e-6)
+    }
+
+    /** The same sound all along, with this share of its power in the bass. */
+    private fun loudness(
+        startMs: Double,
+        bass: Float,
+    ) = Loudness(startMs, FloatArray(450) { 0.1f }, FloatArray(450) { 0.1f * (1 - bass) })
+
+    @Test
+    fun onlyOneSongHasItsBassAtATime() {
+        val transition =
+            DjTransition.plan(
+                ending(120.0).copy(loudness = loudness(150_000.0, bass = 0.6f)),
+                195_000.0,
+                beginning(126.0).copy(loudness = loudness(0.0, bass = 0.5f)),
+                16_000.0,
+            )!!
+        assertEquals(16_000.0, transition.durationMs, 1e-6)
+        for (step in 0..100) {
+            val passed = transition.durationMs * step / 100
+            val playing = transition.playingBassCut!!.at(transition.outMs + passed)
+            val next = transition.nextBassCut!!.at(transition.inMs + passed * transition.tempoRatio)
+            assertEquals(1.0, playing + next, 1e-6)
+            if (step <= 45) assertEquals(0.0, playing, 1e-6)
+            if (step >= 50) assertEquals(1.0, playing, 1e-6)
+        }
+    }
+
+    @Test
+    fun keepsTheBassWhenTheOtherSongHasNone() {
+        val transition =
+            DjTransition.plan(
+                ending(120.0).copy(loudness = loudness(150_000.0, bass = 0.6f)),
+                195_000.0,
+                beginning(120.0).copy(loudness = loudness(0.0, bass = 0.02f)),
+                16_000.0,
+            )!!
+        assertNull(transition.playingBassCut)
+        assertTrue(transition.nextBassCut != null)
+    }
+
+    @Test
+    fun blendsClashingKeysForHalfAsLong() {
+        fun duration(key: Int) =
+            DjTransition.plan(ending(120.0).copy(key = SongKey(0)), 195_000.0, beginning(120.0).copy(key = SongKey(key)), 16_000.0)!!.durationMs
+        assertEquals(16_000.0, duration(1), 1e-6)
+        assertEquals(8_000.0, duration(6), 1e-6)
     }
 }

@@ -154,9 +154,9 @@ class TempoShuffler(
         if (tempos.get(mediaId, Part.BEGINNING) == null) failed.add(mediaId)
     }
 
-    private fun currentBpm(): Double? {
+    private fun currentTempo(): SongTempos.Tempo? {
         val songId = player().currentMediaItem?.mediaId ?: return null
-        return (tempos.get(songId, Part.ENDING) ?: tempos.get(songId, Part.BEGINNING))?.bpm
+        return tempos.get(songId, Part.ENDING) ?: tempos.get(songId, Part.BEGINNING)
     }
 
     private fun fits(
@@ -167,13 +167,14 @@ class TempoShuffler(
         return bpm != null && next != null && DjTransition.tempoRatio(bpm, next) != null
     }
 
-    private fun nextFits(): Boolean = upcoming().firstOrNull()?.let { fits(currentBpm(), it) } ?: true
+    private fun nextFits(): Boolean = upcoming().firstOrNull()?.let { fits(currentTempo()?.bpm, it) } ?: true
 
     private suspend fun sort() {
         val all = upcoming()
         val songs = all.take(MAX_SORTED)
         val known = songs.associate { it.mediaId to (tempos.get(it.mediaId, Part.BEGINNING) != null) }
-        val bpm = currentBpm()
+        val tempo = currentTempo()
+        val bpm = tempo?.bpm
         val pinned = songs.takeWhile { isPinned(it.mediaId) }
         val hasNews = known.any { (id, isKnown) -> sorted[id] == null || (isKnown && sorted[id] == false) }
         val canImproveNext = pinned.isEmpty() && !nextFits() && songs.any { fits(bpm, it) }
@@ -189,7 +190,7 @@ class TempoShuffler(
             withContext(Dispatchers.Default) {
                 val result = ArrayList(fixed)
                 for (part in listOf(own, suggested)) {
-                    val before = result.lastOrNull()?.let { tempos.get(it.mediaId, Part.BEGINNING)?.bpm } ?: bpm
+                    val before = result.lastOrNull()?.let { tempos.get(it.mediaId, Part.BEGINNING) } ?: tempo
                     tempoOrder(before, part.map { tempos.get(it.mediaId, Part.BEGINNING) }).mapTo(result) { part[it] }
                 }
                 result

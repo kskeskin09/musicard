@@ -58,7 +58,7 @@ class SongBeatReader(
         isActive: () -> Boolean,
     ): Reading? = beginnings[mediaId] ?: read(mediaId, 0, PIECE_MS, mayLoad, isActive)?.also {
             beginnings.put(mediaId, it)
-            if (it.error == null) tempos.put(mediaId, SongTempos.Part.BEGINNING, it.grid?.bpm)
+            if (it.error == null) tempos.put(mediaId, SongTempos.Part.BEGINNING, it.grid?.bpm, it.grid?.key)
         }
 
     /** The same for the end of the song. */
@@ -73,7 +73,7 @@ class SongBeatReader(
             ?: read(mediaId, (durationMs - PIECE_MS).coerceAtLeast(0), durationMs, mayLoad, isActive)
                 ?.also {
                     endings.put(mediaId, it)
-                    if (it.error == null) tempos.put(mediaId, SongTempos.Part.ENDING, it.grid?.bpm)
+                    if (it.error == null) tempos.put(mediaId, SongTempos.Part.ENDING, it.grid?.bpm, it.grid?.key)
                 }
 
     /**
@@ -86,7 +86,7 @@ class SongBeatReader(
         isActive: () -> Boolean,
     ) {
         val reading = decode(mediaId, { ByteArrayDataSource(firstBytes) }, 0, SHORT_PIECE_MS, isActive) ?: return
-        tempos.put(mediaId, SongTempos.Part.BEGINNING, reading.grid?.bpm)
+        tempos.put(mediaId, SongTempos.Part.BEGINNING, reading.grid?.bpm, reading.grid?.key)
     }
 
     private fun read(
@@ -150,6 +150,7 @@ class SongBeatReader(
         val info = MediaCodec.BufferInfo()
         var analyzer: BeatAnalyzer? = null
         var meter: Loudness.Meter? = null
+        var keyFinder: SongKey.Finder? = null
         var startMs = 0.0
         var reachedMs = 0L
         var inputDone = false
@@ -195,16 +196,18 @@ class SongBeatReader(
                         analyzer = it
                         startMs = info.presentationTimeUs / 1000.0
                         meter = Loudness.Meter(format.getInteger(MediaFormat.KEY_SAMPLE_RATE), startMs)
+                        keyFinder = SongKey.Finder(format.getInteger(MediaFormat.KEY_SAMPLE_RATE))
                     }
                 target.add(samples)
                 meter?.add(samples)
+                keyFinder?.add(samples)
                 reachedMs = info.presentationTimeUs / 1000
             }
             codec.releaseOutputBuffer(index, false)
             if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
         }
         if (reachedMs < toMs - MAX_MISSING_MS) return null
-        return Reading(analyzer?.finish(startMs)?.copy(loudness = meter?.finish()))
+        return Reading(analyzer?.finish(startMs)?.copy(loudness = meter?.finish(), key = keyFinder?.finish()))
     }
 
     private fun mono(
