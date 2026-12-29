@@ -21,6 +21,9 @@ import kotlin.math.roundToInt
  * @param beatMs distance between beats of the busier song, in the playing song's time
  * @param playingLoudness how loud the end of the playing song is
  * @param nextLoudness how loud the start of the next song is
+ * @param playingBassCut takes the bass out of the playing song when the next one's comes in, null
+ *   when they don't get in each other's way. In positions of the playing song
+ * @param nextBassCut keeps the next song's bass out until then, in positions of the next song
  */
 data class DjTransition(
     val outMs: Double,
@@ -30,6 +33,8 @@ data class DjTransition(
     val beatMs: Double,
     val playingLoudness: Loudness? = null,
     val nextLoudness: Loudness? = null,
+    val playingBassCut: BassCut? = null,
+    val nextBassCut: BassCut? = null,
 ) {
     /** How far the next song's beats are ahead (positive) or behind, in the playing song's time. */
     fun beatErrorMs(
@@ -61,9 +66,9 @@ data class DjTransition(
         val next = nextGain * nextGain
         return BlendVolumes.at(
             progress = (outPositionMs - outMs) / durationMs,
-            playingNow = (playingLoudness?.at(outPositionMs) ?: 0.0) * playing,
+            playingNow = (playingLoudness?.at(outPositionMs, playingBassCut?.at(outPositionMs) ?: 0.0) ?: 0.0) * playing,
             playingUsual = (playingLoudness?.usual ?: 0.0) * playing,
-            nextNow = (nextLoudness?.at(inPositionMs) ?: 0.0) * next,
+            nextNow = (nextLoudness?.at(inPositionMs, nextBassCut?.at(inPositionMs) ?: 0.0) ?: 0.0) * next,
             nextUsual = (nextLoudness?.usual ?: 0.0) * next,
         )
     }
@@ -95,12 +100,16 @@ data class DjTransition(
         /** In a fading ending, moments with less than this share of the best one's power are too quiet. */
         private const val LOUD_ENOUGH = 0.5
 
+        /** With less than this share of the other song's bass, a song's bass is not in the way. */
+        private const val LITTLE_BASS = 0.25
+
         /**
          * @param ending beats near the end of the playing song
          * @param endingDurationMs length of the playing song
          * @param beginning beats at the start of the next song
-         * @param blendMs the blend length asked for; it is rounded to whole bars, and shortened when
-         *   the last part of the song has no room for it
+         * @param blendMs the blend length asked for; it is rounded to pairs of bars, and shortened
+         *   when the last part of the song has no room for it. Songs in clashing keys get half of
+         *   it, as their notes sound wrong together
          * @return null when the tempos are too far apart or there is no room at all
          */
         fun plan(
@@ -117,7 +126,9 @@ data class DjTransition(
 
             val firstBeat = ceil((earliestStartMs(endingDurationMs) - ending.firstBeatMs) / ending.periodMs).toInt().coerceAtLeast(0)
             val barMs = ending.periodMs * BeatGrid.BEATS_PER_BAR
-            for (bars in (blendMs / barMs).roundToInt().coerceAtLeast(1) downTo 1) {
+            val keysClash = ending.key != null && beginning.key != null && !ending.key.fits(beginning.key)
+            val wantedPairs = ((if (keysClash) blendMs / 2 else blendMs) / barMs / 2).roundToInt()
+            for (bars in (wantedPairs downTo 1).map { it * 2 } + 1) {
                 val beats = bars * BeatGrid.BEATS_PER_BAR
                 val lastBeat = floor((ending.audibleEndMs - ending.firstBeatMs) / ending.periodMs).toInt() - beats
                 val onTheBar =
@@ -131,17 +142,54 @@ data class DjTransition(
                 val clearest = moments.maxOf(::clarity)
                 // The later the better, so as little as possible of the song is lost.
                 val outBeat = moments.last { clarity(it) >= clearest * CLEAR_ENOUGH }
+                val outMs = ending.beatMs(outBeat)
+                val inMs = beginning.beatMs(inBeat)
+                val durationMs = bars * barMs
+                val (playingBassCut, nextBassCut) =
+                    if (bars == 1) null to null else bassSwap(ending, beginning, outMs, inMs, durationMs, tempoRatio)
                 return DjTransition(
-                    outMs = ending.beatMs(outBeat),
-                    inMs = beginning.beatMs(inBeat),
-                    durationMs = bars * barMs,
+                    outMs = outMs,
+                    inMs = inMs,
+                    durationMs = durationMs,
                     tempoRatio = tempoRatio,
                     beatMs = minOf(ending.periodMs, beginning.periodMs / tempoRatio),
                     playingLoudness = ending.loudness,
                     nextLoudness = beginning.loudness,
+                    playingBassCut = playingBassCut,
+                    nextBassCut = nextBassCut,
                 )
             }
             return null
+        }
+
+        /**
+         * The basses of two songs at once sound muddy, so only one plays at a time: they change
+         * places within the last beat of the first half. A song keeps its bass where the other one
+         * has hardly any, or there would be none at all.
+         */
+        private fun bassSwap(
+            ending: BeatGrid,
+            beginning: BeatGrid,
+            outMs: Double,
+            inMs: Double,
+            durationMs: Double,
+            tempoRatio: Double,
+        ): Pair<BassCut?, BassCut?> {
+            val playing = ending.loudness ?: return null to null
+            val next = beginning.loudness ?: return null to null
+            val half = durationMs / 2
+            val halfOfNext = half * tempoRatio
+            val playingFirst = playing.bassShare(outMs, outMs + half)
+            val playingSecond = playing.bassShare(outMs + half, outMs + durationMs)
+            val nextFirst = next.bassShare(inMs, inMs + halfOfNext)
+            val nextSecond = next.bassShare(inMs + halfOfNext, inMs + 2 * halfOfNext)
+            val beat = ending.periodMs
+            return Pair(
+                BassCut(outMs + half - beat, outMs + half, before = 0.0, after = 1.0)
+                    .takeIf { nextSecond > playingSecond * LITTLE_BASS },
+                BassCut(inMs + halfOfNext - beat * tempoRatio, inMs + halfOfNext, before = 1.0, after = 0.0)
+                    .takeIf { playingFirst > nextFirst * LITTLE_BASS },
+            )
         }
 
         /** Leaves out the moments at which the playing song has already faded away. */

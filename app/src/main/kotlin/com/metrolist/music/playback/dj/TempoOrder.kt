@@ -15,12 +15,14 @@ import kotlin.random.Random
  * Finding the very best order is not feasible for a long queue, so several random walks are tried
  * and the one with the most fitting pairs wins. That also makes every shuffle different.
  *
- * @param startBpm tempo of the song before the first one, null when it has none
+ * Among orders with equally many fitting tempos, the one with more fitting keys wins.
+ *
+ * @param start tempo of the song before the first one
  * @param songs the tempos of the songs to sort, null where unknown
  * @return indices into [songs]
  */
 internal fun tempoOrder(
-    startBpm: Double?,
+    start: Tempo?,
     songs: List<Tempo?>,
     random: Random = Random,
 ): List<Int> {
@@ -29,11 +31,11 @@ internal fun tempoOrder(
     val beatless = songs.indices.filter { songs[it] != null && songs[it]?.bpm == null }
     if (known.isEmpty()) return unknown + beatless
 
-    val graph = TempoGraph(startBpm, known.map { songs[it]!!.bpm!! })
+    val graph = TempoGraph(start, known.map { songs[it]!! })
     val best =
         (0 until ATTEMPTS)
-            .map { graph.walk(random, carefulness = it.toFloat() / (ATTEMPTS - 1)) }
-            .maxWith(compareBy({ it.fittingPairs }, { it.firstRun }))
+            .map { graph.walk(random, carefulness = it.toFloat() / (ATTEMPTS - 1), mindsKeys = it % 2 == 0) }
+            .maxWith(compareBy({ it.fittingPairs }, { it.firstRun }, { it.fittingKeys }))
     val order = best.order.map { known[it] }
     return order.take(best.firstRun) + unknown + order.drop(best.firstRun) + beatless
 }
@@ -42,23 +44,38 @@ private class Walk(
     val order: List<Int>,
     val fittingPairs: Int,
     val firstRun: Int,
+    val fittingKeys: Int,
 )
 
 private class TempoGraph(
-    startBpm: Double?,
-    bpms: List<Double>,
+    private val start: Tempo?,
+    private val songs: List<Tempo>,
 ) {
-    private val size = bpms.size
-    private val fits = Array(size) { a -> BooleanArray(size) { b -> a != b && DjTransition.tempoRatio(bpms[a], bpms[b]) != null } }
-    private val fitsStart = BooleanArray(size) { startBpm != null && DjTransition.tempoRatio(startBpm, bpms[it]) != null }
+    private val size = songs.size
+    private val fits = Array(size) { a -> BooleanArray(size) { b -> a != b && tempoFits(songs[a], songs[b]) } }
+    private val fitsStart = BooleanArray(size) { tempoFits(start, songs[it]) }
+
+    private fun tempoFits(
+        a: Tempo?,
+        b: Tempo,
+    ) = a?.bpm != null && b.bpm != null && DjTransition.tempoRatio(a.bpm, b.bpm) != null
+
+    private fun keyFits(
+        a: Tempo?,
+        b: Tempo,
+    ) = a?.key != null && b.key != null && a.key.fits(b.key)
 
     /** Songs that can reach each other through fitting songs share a group number. */
     private val group = groups()
 
-    /** @param carefulness how often the song with the fewest other options is taken, from 0 to 1 */
+    /**
+     * @param carefulness how often the song with the fewest other options is taken, from 0 to 1
+     * @param mindsKeys whether songs in a fitting key go first
+     */
     fun walk(
         random: Random,
         carefulness: Float,
+        mindsKeys: Boolean,
     ): Walk {
         val left = (0 until size).toMutableSet()
         val options = IntArray(size) { song -> fits[song].count { it } }
@@ -67,10 +84,14 @@ private class TempoGraph(
 
         val order = ArrayList<Int>(size)
         var fittingPairs = 0
+        var fittingKeys = 0
         var firstRun = -1
         while (left.isNotEmpty()) {
             val previous = order.lastOrNull()
-            val fitting = left.filter { if (previous == null) fitsStart[it] else fits[previous][it] }
+            val before = if (previous == null) start else songs[previous]
+            val inTempo = left.filter { if (previous == null) fitsStart[it] else fits[previous][it] }
+            val inKey = inTempo.filter { keyFits(before, songs[it]) }
+            val fitting = if (mindsKeys && inKey.isNotEmpty()) inKey else inTempo
             val next =
                 if (fitting.isNotEmpty()) {
                     fittingPairs++
@@ -81,12 +102,13 @@ private class TempoGraph(
                     val most = left.maxOf { leftInGroup[group[it]] }
                     fewestOptions(left.filter { leftInGroup[group[it]] == most }, options, random)
                 }
+            if (next in inKey) fittingKeys++
             order.add(next)
             left.remove(next)
             leftInGroup[group[next]]--
             for (song in left) if (fits[song][next]) options[song]--
         }
-        return Walk(order, fittingPairs, if (firstRun < 0) size else firstRun)
+        return Walk(order, fittingPairs, if (firstRun < 0) size else firstRun, fittingKeys)
     }
 
     private fun fewestOptions(

@@ -15,22 +15,46 @@ import kotlin.math.sqrt
  * How loud a piece of a song is over time, as signal power. Times are positions in the song.
  *
  * @param powers one value for every [STEP_MS]
+ * @param powersWithoutBass the same for the sound that [BassFilter] leaves over
  */
 class Loudness(
     private val startMs: Double,
     private val powers: FloatArray,
+    private val powersWithoutBass: FloatArray = powers,
 ) {
     /** How loud the piece is as a whole. */
     val usual: Double = if (powers.isEmpty()) 0.0 else powers.average()
 
-    /** Over about a second, so single drum hits don't count. */
-    fun at(positionMs: Double): Double {
+    /**
+     * Over about a second, so single drum hits don't count.
+     *
+     * @param bassCut share of the bass that is taken out
+     */
+    fun at(
+        positionMs: Double,
+        bassCut: Double = 0.0,
+    ): Double {
+        val whole = powers.around(positionMs)
+        return whole + bassCut * (powersWithoutBass.around(positionMs) - whole)
+    }
+
+    /** Power of only the bass between two positions, as a share of the [usual] power. */
+    fun bassShare(
+        fromMs: Double,
+        toMs: Double,
+    ): Double {
+        if (usual <= 0) return 0.0
+        val middles = (0 until SHARE_SAMPLES).map { fromMs + (toMs - fromMs) * (it + 0.5) / SHARE_SAMPLES }
+        return middles.sumOf { at(it) - at(it, bassCut = 1.0) } / SHARE_SAMPLES / usual
+    }
+
+    private fun FloatArray.around(positionMs: Double): Double {
         val middle = ((positionMs - startMs) / STEP_MS).toInt()
-        val from = (middle - SMOOTH_STEPS / 2).coerceIn(0, powers.size)
-        val to = (middle + SMOOTH_STEPS / 2).coerceIn(from, powers.size)
+        val from = (middle - SMOOTH_STEPS / 2).coerceIn(0, size)
+        val to = (middle + SMOOTH_STEPS / 2).coerceIn(from, size)
         if (from == to) return 0.0
         var sum = 0.0
-        for (i in from until to) sum += powers[i]
+        for (i in from until to) sum += this[i]
         return sum / (to - from)
     }
 
@@ -40,27 +64,35 @@ class Loudness(
         private val startMs: Double,
     ) {
         private val samplesPerStep = sampleRate * STEP_MS / 1000
+        private val bassFilter = BassFilter(sampleRate)
         private val powers = ArrayList<Float>()
+        private val powersWithoutBass = ArrayList<Float>()
         private var sum = 0.0
+        private var sumWithoutBass = 0.0
         private var count = 0
 
         fun add(samples: FloatArray) {
             for (sample in samples) {
                 sum += sample * sample
+                val rest = bassFilter.next(sample)
+                sumWithoutBass += rest * rest
                 if (++count == samplesPerStep) {
                     powers.add((sum / count).toFloat())
+                    powersWithoutBass.add((sumWithoutBass / count).toFloat())
                     sum = 0.0
+                    sumWithoutBass = 0.0
                     count = 0
                 }
             }
         }
 
-        fun finish() = Loudness(startMs, powers.toFloatArray())
+        fun finish() = Loudness(startMs, powers.toFloatArray(), powersWithoutBass.toFloatArray())
     }
 
     private companion object {
         const val STEP_MS = 100
         const val SMOOTH_STEPS = 10
+        const val SHARE_SAMPLES = 8
     }
 }
 
